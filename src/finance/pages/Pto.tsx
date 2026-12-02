@@ -78,7 +78,7 @@ export default function Pto() {
         // Flex doesn't draw from the bank — it's made up as extra work — so it's
         // left out of what "planned ahead" means here.
         const plannedPto = upcoming.filter((entry) => !BALANCE_EXEMPT_LEAVE_TYPES.has(entry.leave_type));
-        const plannedHours = plannedPto.reduce((total, entry) => total.plus(entryHours(entry)), ZERO);
+        const plannedHours = plannedPto.reduce((total, entry) => total.plus(entryHours(entry, addDays(today, 1))), ZERO);
         const configured = Boolean(settings.paycheck_schedule_start) && dec(settings.annual_pto_hours ?? "0").greaterThan(0);
 
         const cells = buildCalendarCells(cursor);
@@ -437,8 +437,9 @@ export default function Pto() {
                   >
                     <input
                       type="number"
-                      min="0.25"
-                      step="0.25"
+                      min="0.01"
+                      step="any"
+                      inputMode="decimal"
                       max={draft.leave_type === "flex" ? FLEX_MAX_HOURS_PER_DAY : undefined}
                       value={draft.hours_per_day}
                       onChange={(event) => setDraft({ ...draft, hours_per_day: event.target.value })}

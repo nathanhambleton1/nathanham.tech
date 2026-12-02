@@ -218,7 +218,7 @@ export function periodAccrual(
  * plus each pay period that will have *closed* — not been paid out, closed —
  * between now and then contributing its accrual (prorated down by any unpaid
  * time logged in that period — see periodAccrual), less the hours of any
- * planned entry that falls in that same window and actually draws from the
+ * logged entry's days that fall in that same window and actually draws from the
  * bank — see BALANCE_EXEMPT_LEAVE_TYPES for what's excluded from that
  * deduction.
  *
@@ -256,9 +256,9 @@ export function projectedBalance(
 
   for (const entry of entries) {
     if (BALANCE_EXEMPT_LEAVE_TYPES.has(entry.leave_type)) continue;
-    if (entry.start_date > today) {
-      balance = balance.minus(entryHours(entry, addDays(today, 1), targetDate));
-    }
+    // Clamped to (today, targetDate], so an entry already under way still
+    // counts for the days it has left; days up to today are in currentBalance.
+    balance = balance.minus(entryHours(entry, addDays(today, 1), targetDate));
   }
   return quantize(balance, 2);
 }

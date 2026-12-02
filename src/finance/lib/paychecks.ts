@@ -8,6 +8,7 @@
 import { Decimal, ZERO, money, dec, quantize, toNumeric } from "./money";
 import { addDays, todayISO, type ISODate } from "./dates";
 import { employerMatch, ptoAccrual, roth401kContribution } from "./planning";
+import { BALANCE_EXEMPT_LEAVE_TYPES, entryHours } from "./ptoCalendar";
 import { insertRow, T, updateRow } from "./db";
 import type { FinanceData } from "./data";
 import type { Paycheck, RetirementContribution } from "./types";
@@ -239,11 +240,19 @@ export interface PtoState {
  * PTO balance from the beginning-of-year figure plus what each paycheck earned,
  * less what was used. Precision is kept at four decimals internally; the pages
  * round only for display.
+ *
+ * "Used" comes from two places. A paycheck recorded by hand with PTO used on it
+ * is payroll's word for its pay period. Everywhere else — including every
+ * automatically scheduled paycheck, which always says 0 used — the time off
+ * logged on the PTO page is what counts: hours up to today come out of the
+ * current balance, and hours still ahead come out of the year-end projection.
+ * Flex, paid holidays and unpaid time never draw from the bank.
  */
 export function ptoState(
   data: FinanceData,
   settings: Record<string, string>,
   year: number,
+  today: ISODate = todayISO(),
 ): PtoState {
   const periods = Number(settings.pay_periods_per_year ?? "26") || 26;
   const annual = dec(settings.annual_pto_hours ?? "0");
@@ -258,11 +267,39 @@ export function ptoState(
     used = used.plus(paycheck.pto_used);
   }
 
-  const current = quantize(beginning.plus(earned).minus(used), 4);
+  // Pay periods where a hand-recorded paycheck already reports PTO used.
+  const payrollPeriods = inYear
+    .filter((p) => p.notes !== SCHEDULED_PAYCHECK_NOTE && dec(p.pto_used).greaterThan(0))
+    .filter((p) => p.pay_period_start && p.pay_period_end)
+    .map((p) => ({ start: p.pay_period_start as ISODate, end: p.pay_period_end as ISODate }));
+  const coveredByPayroll = (day: ISODate) => payrollPeriods.some((period) => day >= period.start && day <= period.end);
+
+  const bankEntries = (data.ptoEntries ?? []).filter((entry) => !BALANCE_EXEMPT_LEAVE_TYPES.has(entry.leave_type));
+  const loggedHours = (from: ISODate, to: ISODate): Decimal => {
+    let total = new Decimal(0);
+    if (from > to) return total;
+    for (const entry of bankEntries) {
+      if (entry.end_date < from || entry.start_date > to) continue;
+      const start = entry.start_date > from ? entry.start_date : from;
+      const end = entry.end_date < to ? entry.end_date : to;
+      for (let day = start; day <= end; day = addDays(day, 1)) {
+        if (!coveredByPayroll(day)) total = total.plus(entryHours(entry, day, day));
+      }
+    }
+    return total;
+  };
+
+  const yearStart = `${year}-01-01` as ISODate;
+  const yearEnd = `${year}-12-31` as ISODate;
+  const tomorrow = addDays(today, 1);
+  const taken = loggedHours(yearStart, today < yearEnd ? today : yearEnd);
+  const planned = loggedHours(tomorrow > yearStart ? tomorrow : yearStart, yearEnd);
+
+  const current = quantize(beginning.plus(earned).minus(used).minus(taken), 4);
   const remainingPeriods = Math.max(0, periods - inYear.length);
   return {
     accrual,
     current,
-    projected: quantize(current.plus(accrual.times(remainingPeriods)), 4),
+    projected: quantize(current.plus(accrual.times(remainingPeriods)).minus(planned), 4),
   };
 }
