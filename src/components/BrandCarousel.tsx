@@ -42,7 +42,7 @@ const BrandCarousel = () => (
       </div>
       <div className="hidden sm:block w-px h-8 bg-minimal-border" />
       <div>
-        <div className="text-2xl font-bold text-foreground">800,000+</div>
+        <div className="text-2xl font-bold text-foreground">750,000+</div>
         <div className="text-sm text-muted-foreground">Followers</div>
       </div>
     </div>
