@@ -155,7 +155,7 @@ function FlowBody({
       />
 
       {otherPending.length > 0 && (
-        <div className="principle-banner">
+        <div className="principle-banner has-actions">
           <div className="principle-icon">!</div>
           <div>
             <strong>
@@ -369,7 +369,7 @@ function Wizard({
 
   return (
     <>
-      <div className="button-row" style={{ marginBottom: 14, flexWrap: "wrap" }}>
+      <div className="button-row stepper">
         {STEPS.map((item, index) => (
           <Tag key={item.key} tone={index === step ? "gold" : index < step ? "green" : undefined}>
             {index + 1}. {item.label}

@@ -101,7 +101,7 @@ export function SpendingDonut({ rows }: { rows: CategoryRow[] }) {
   const total = data.reduce((sum, row) => sum + row.value, 0);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(0, 1.1fr)", gap: 14, alignItems: "center" }}>
+    <div className="donut-layout">
       <ChartFrame height={215}>
         <PieChart>
           <Pie

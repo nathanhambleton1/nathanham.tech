@@ -523,7 +523,7 @@ function Activity({
           />
         </div>
         <div className="table-wrap">
-          <table>
+          <table className="ledger">
             <thead>
               <tr>
                 <th>Date</th>

@@ -734,6 +734,233 @@
   .finance-root .calendar-entry { font-size: 8px; padding: 1px 4px; }
 }
 
+/* --- shared pieces added for the phone layout ----------------------------- */
+
+.finance-root .donut-layout { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 1.1fr); gap: 14px; align-items: center; }
+.finance-root .stepper { margin-bottom: 14px; }
+
+/* --- phone layout ----------------------------------------------------------
+ *
+ * Everything above is the desktop design. This block reworks it for a phone
+ * held in one hand: one column, bigger text and tap targets, no sideways
+ * scrolling, tables as one card per row, and dialogs as bottom sheets.
+ */
+
+@media (max-width: 640px) {
+  .finance-root { font-size: 14px; }
+  .finance-root .content { padding: 20px 16px calc(64px + env(safe-area-inset-bottom)); }
+
+  /* Page nav: edge fade hints that it scrolls sideways. */
+  .finance-root .finance-nav {
+    margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px;
+    border-left: 0; border-right: 0; border-radius: 0;
+    scroll-padding-inline: 16px;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  /* Page header */
+  .finance-root .page-head { align-items: stretch; flex-direction: column; gap: 16px; margin-bottom: 20px; }
+  .finance-root h1 { font-size: 34px; }
+  .finance-root .subtitle { margin-top: 10px; font-size: 13px; }
+  .finance-root .page-head .button-row { display: flex; flex-wrap: nowrap; width: 100%; gap: 8px; }
+  .finance-root .page-head .button-row > .button { flex: 1 1 0; min-width: 0; width: auto; padding-left: 10px; padding-right: 10px; }
+
+  /* Cards and sections */
+  .finance-root .grid { gap: 12px; }
+  .finance-root .card { border-radius: 14px; }
+  .finance-root .card-pad { padding: 18px 16px; }
+  .finance-root .section-head { flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; }
+  .finance-root .section-head > div:first-child { min-width: 0; flex: 1 1 60%; }
+  .finance-root .section-caption { font-size: 12px; }
+  .finance-root h2 { font-size: 17px; }
+
+  /* Metrics: two compact tiles per row instead of one tall tile each. */
+  .finance-root .metrics,
+  .finance-root .three-col:has(> .card > .metric-label) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-root .three-col:has(> .card > .metric-label) > .card:nth-child(odd):last-child,
+  .finance-root .metrics > .card:nth-child(odd):last-child { grid-column: 1 / -1; }
+  .finance-root .metric,
+  .finance-root .three-col > .card:has(> .metric-label) { min-height: 0; padding: 14px; }
+  .finance-root .metric-label { display: block; padding-right: 30px; font-size: 10px; letter-spacing: .1em; }
+  .finance-root .metric-value { margin-top: 10px; font-size: 22px; overflow-wrap: anywhere; }
+  .finance-root .metric-note { margin-top: 8px; }
+  .finance-root .metric-icon { top: 12px; right: 12px; width: 26px; height: 26px; padding: 6px; border-radius: 8px; }
+  .finance-root .insight-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* Controls: 16px inputs stop iOS zooming in on focus; bigger tap targets. */
+  .finance-root input,
+  .finance-root select,
+  .finance-root textarea { min-height: 46px; font-size: 16px; }
+  .finance-root input[type="checkbox"],
+  .finance-root input[type="radio"] { width: 20px; min-height: 20px; }
+  .finance-root .period-select { min-height: 36px; font-size: 14px; }
+  .finance-root .button { min-height: 44px; }
+  .finance-root .button.small { min-height: 38px; padding: 6px 14px; font-size: 13px; }
+  .finance-root .icon-button { width: 40px; height: 40px; }
+  .finance-root label { font-size: 11px; }
+  .finance-root .checkbox label,
+  .finance-root .checkbox-row { font-size: 14px; }
+  .finance-root .form-actions { flex-direction: column-reverse; }
+  .finance-root .form-actions .button { width: 100%; }
+  .finance-root .inline-form { align-items: flex-end; }
+  .finance-root .inline-form .button { flex: none; min-height: 46px; }
+  .finance-root .tag { font-size: 11px; }
+
+  /* Banners stack: icon and copy on top, actions underneath. */
+  .finance-root .principle-banner { flex-wrap: wrap; padding: 14px; }
+  .finance-root .principle-banner > div:nth-child(2) { flex: 1 1 calc(100% - 56px); }
+  .finance-root .principle-banner > div:nth-child(2) span { font-size: 12px; }
+  .finance-root .principle-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .finance-root .principle-banner > .button-row { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-root .principle-banner > .button-row .button { width: 100%; padding-left: 8px; padding-right: 8px; }
+
+  /* Money Flow wizard */
+  .finance-root .stepper {
+    flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px;
+    scrollbar-width: none;
+  }
+  .finance-root .stepper::-webkit-scrollbar { display: none; }
+  .finance-root .stepper .tag { flex: none; padding: 6px 12px; }
+  .finance-root .flow-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .finance-root .flow-strip .equation-part { min-width: 0; }
+  .finance-root .flow-strip .equation-result { grid-column: 1 / -1; }
+  .finance-root .equation-part { padding: 12px; }
+  .finance-root .equation-part small { min-height: 0; }
+  .finance-root .equation-part strong { font-size: 17px; overflow-wrap: anywhere; }
+  .finance-root .plan-row { flex-wrap: wrap; gap: 8px 10px; padding: 14px 0; }
+  .finance-root .plan-row-label { flex-basis: 100%; }
+  .finance-root .plan-row-label strong { white-space: normal; }
+  .finance-root .plan-input { flex: 1; width: auto; min-height: 44px; font-size: 16px; }
+  .finance-root .plan-all { min-height: 44px; padding: 0 16px; font-size: 13px; }
+  .finance-root .plan-row-short { margin-left: 0; padding-left: 10px; }
+
+  /* Bills / savings rows: amount on the left, actions on the right. */
+  .finance-root .bill-row,
+  .finance-root .bucket-row { align-items: center; }
+  .finance-root .bill-row .bill-amounts,
+  .finance-root .bucket-row .bill-amounts,
+  .finance-root .bucket-row .flow-amount { flex: 1 1 auto; text-align: left; }
+  .finance-root .bill-row .button-row,
+  .finance-root .bucket-row .button-row { margin-left: auto; flex-wrap: nowrap; }
+
+  /* Tables become one card per row; Shell copies headings into data-label. */
+  .finance-root .table-wrap { overflow: visible; }
+  .finance-root .table-wrap table,
+  .finance-root .table-wrap tbody,
+  .finance-root .table-wrap tr,
+  .finance-root .table-wrap td { display: block; width: 100%; }
+  .finance-root .table-wrap thead { display: none; }
+  .finance-root .table-wrap tbody tr { padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+  .finance-root .table-wrap tbody tr:last-child { border-bottom: 0; }
+  .finance-root .table-wrap tbody tr:hover { background: none; }
+  /* Label in the left column; everything in the cell stacks in the right one. */
+  .finance-root .table-wrap td {
+    display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); column-gap: 12px; row-gap: 0;
+    justify-items: end; align-items: baseline;
+    padding: 6px 0; border: 0; text-align: right;
+  }
+  .finance-root .table-wrap td::before {
+    content: attr(data-label); grid-column: 1; grid-row: 1 / span 8; justify-self: start;
+    color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .1em;
+    text-align: left; text-transform: uppercase;
+  }
+  .finance-root .table-wrap td > * { grid-column: 2; min-width: 0; }
+  /* The first cell is the row's title: full width, no label. */
+  .finance-root .table-wrap td:first-child { display: block; margin-bottom: 6px; padding-top: 0; font-size: 15px; text-align: left; }
+  .finance-root .table-wrap td:first-child::before { content: none; }
+  /* Unlabelled cells (row actions) sit underneath. */
+  .finance-root .table-wrap td[data-label=""]::before { content: none; }
+  .finance-root .table-wrap td[data-label=""] { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; padding-top: 10px; }
+  .finance-root .table-wrap td[data-label=""] .button-row { justify-content: flex-start; }
+  .finance-root .table-wrap td.empty,
+  .finance-root .table-wrap td[colspan] { display: block; padding: 32px 8px; text-align: center; }
+  .finance-root .table-wrap td[colspan]::before { content: none; }
+
+  /* Transaction ledger: description and amount on top, date · account · category under. */
+  .finance-root .table-wrap table.ledger tbody tr:not(:has(td[colspan])) {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; padding: 12px 16px;
+  }
+  .finance-root .table-wrap table.ledger td { display: block; width: auto; padding: 0; text-align: left; font-size: 12px; }
+  .finance-root .table-wrap table.ledger td::before { content: none; }
+  .finance-root .table-wrap table.ledger td:nth-child(2) { grid-column: 1 / 4; grid-row: 1; font-size: 14px; }
+  .finance-root .table-wrap table.ledger td:nth-child(5) { grid-column: 4; grid-row: 1; text-align: right; font-size: 14px; }
+  .finance-root .table-wrap table.ledger td:nth-child(1) { grid-column: 1; grid-row: 2; margin: 0; color: var(--muted); font-size: 12px; }
+  .finance-root .table-wrap table.ledger td:nth-child(3) { grid-column: 2; grid-row: 2; }
+  .finance-root .table-wrap table.ledger td:nth-child(3)::before,
+  .finance-root .table-wrap table.ledger td:nth-child(4)::before { content: "· "; color: var(--muted); }
+  .finance-root .table-wrap table.ledger td:nth-child(4) { grid-column: 3; grid-row: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .finance-root .table-wrap table.ledger td:nth-child(4) > div { display: none; }
+
+  /* Charts */
+  .finance-root .chart-card { padding: 16px 12px 8px; }
+  .finance-root .chart-card .section-head { padding: 0 4px; }
+  .finance-root .donut-layout { grid-template-columns: 1fr; }
+
+  /* Accounts, goals, savings */
+  .finance-root .account-card,
+  .finance-root .goal-card { padding: 18px 16px; }
+  .finance-root .account-balance,
+  .finance-root .goal-amount { margin: 14px 0; font-size: 26px; }
+  .finance-root .account-detail { font-size: 11px; }
+  .finance-root .obligation-info span { font-size: 11px; }
+  .finance-root .breakdown-key { font-size: 12px; }
+  .finance-root .target-box small { font-size: 10px; }
+
+  /* Reports */
+  .finance-root .month-end-action { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px 16px; }
+  .finance-root .month-end-action .button { width: 100%; }
+  .finance-root .export-list a,
+  .finance-root .export-list button { padding: 16px 0; }
+
+  /* Settings */
+  .finance-root .setting-row { padding: 14px 0; }
+  .finance-root .setting-copy span { font-size: 12px; }
+
+  /* Import review */
+  .finance-root .review-card summary { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  .finance-root .review-options { gap: 12px; }
+  .finance-root .review-options .muted { margin-left: 0; flex-basis: 100%; }
+  .finance-root .commit-bar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+  /* PTO calendar: dots instead of unreadable 8px labels. */
+  .finance-root .calendar-nav h2 { font-size: 17px; }
+  .finance-root .calendar-grid { gap: 3px; }
+  .finance-root .calendar-weekday { padding-bottom: 4px; font-size: 9px; letter-spacing: .04em; }
+  .finance-root .calendar-day {
+    min-height: 0; aspect-ratio: 1 / 1.1; padding: 4px; border-radius: 9px;
+    flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 2px;
+  }
+  .finance-root .calendar-day-num { flex-basis: 100%; font-size: 12px; line-height: 1.2; }
+  .finance-root .calendar-holiday,
+  .finance-root .calendar-entry,
+  .finance-root .calendar-makeup {
+    width: 7px; height: 7px; padding: 0; border-radius: 50%; font-size: 0; line-height: 0; color: transparent;
+  }
+  .finance-root .calendar-holiday { background: var(--gold); }
+  .finance-root .calendar-more { font-size: 8px; line-height: 7px; }
+  .finance-root .calendar-payday-mark,
+  .finance-root .calendar-pto-mark { width: 12px; height: 12px; font-size: 7px; }
+  .finance-root .calendar-payday-mark { top: 4px; right: 4px; }
+  .finance-root .calendar-pto-mark { right: 4px; bottom: 4px; }
+  .finance-root .pto-legend span { font-size: 12px; }
+
+  /* Dialogs become bottom sheets. */
+  .finance-root.finance-modal-backdrop { align-items: end; padding: 0; }
+  .finance-modal {
+    width: 100%; max-height: 92dvh; border-bottom: 0; border-radius: 20px 20px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: finance-sheet .3s cubic-bezier(.2, .7, .2, 1) both;
+  }
+  .finance-root .dialog-head { position: sticky; top: 0; z-index: 1; padding: 16px; background: hsl(var(--background) / .95); }
+  .finance-root .dialog-body { padding: 16px 16px 20px; }
+}
+
+@keyframes finance-sheet {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 @media print {
   @page { margin: 14mm; }
   header, footer, .finance-root .no-print { display: none !important; }
