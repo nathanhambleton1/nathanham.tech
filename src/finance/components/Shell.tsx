@@ -3,9 +3,9 @@
 // what the home page has around its content (faded grid + grain backdrop, the
 // "// label" eyebrow row) and a pill sub-nav for the nine finance pages.
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtLongDay, todayISO } from "../lib/dates";
@@ -35,7 +35,7 @@ const href = (to: string) => (to ? `${BASE}/${to}` : BASE);
 
 const pillClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+    "snap-start whitespace-nowrap rounded-full px-3.5 py-2 text-sm sm:py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
     isActive
       ? "bg-foreground/10 text-foreground shadow-[inset_0_1px_0_0_hsl(var(--foreground)/0.08)]"
       : "text-muted-foreground hover:text-foreground",
@@ -53,10 +53,52 @@ export interface ShellProps {
   error?: string | null;
 }
 
+/**
+ * Copy each table's column headings onto its cells as data-label.
+ *
+ * On a phone the tables collapse into one card per row (see finance.css), and
+ * each value needs its heading beside it. Doing it here, once, means no page
+ * has to repeat its headings in every cell, and a table added later gets the
+ * phone layout for free. The observer keeps labels current as rows re-render.
+ */
+function useTableLabels(root: React.RefObject<HTMLElement>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const label = () => {
+      el.querySelectorAll("table").forEach((table) => {
+        const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim() ?? "");
+        table.querySelectorAll("tbody tr").forEach((row) => {
+          [...row.children].forEach((cell, index) => {
+            const text = heads[index] ?? "";
+            if (cell.getAttribute("data-label") !== text) cell.setAttribute("data-label", text);
+          });
+        });
+      });
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [root]);
+}
+
 export default function Shell({ title, children, message, error }: ShellProps) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+
   useEffect(() => {
     document.title = `${title} · Finance`;
   }, [title]);
+
+  useTableLabels(contentRef);
+
+  // The page nav scrolls sideways on a phone; keep the current page in view.
+  useEffect(() => {
+    const active = navRef.current?.querySelector<HTMLElement>("[aria-current=page]");
+    active?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
 
   return (
     <div className="shell relative isolate overflow-hidden">
@@ -66,8 +108,8 @@ export default function Shell({ title, children, message, error }: ShellProps) {
         <div className="absolute inset-0 opacity-[0.035] mix-blend-overlay" style={{ backgroundImage: NOISE }} />
       </div>
 
-      <div className="content">
-        <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="content" ref={contentRef}>
+        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:mb-6 sm:gap-3 sm:text-xs sm:tracking-[0.2em]">
           <span className="flex items-center gap-2">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand shadow-[0_0_10px_hsl(var(--brand))]" />
             Finance · {fmtLongDay(todayISO())}
@@ -79,8 +121,9 @@ export default function Shell({ title, children, message, error }: ShellProps) {
         </div>
 
         <nav
+          ref={navRef}
           aria-label="Finance"
-          className="no-print mb-10 flex gap-1 overflow-x-auto rounded-2xl border border-foreground/10 bg-foreground/[0.03] p-1.5 shadow-[inset_0_1px_0_0_hsl(var(--foreground)/0.06)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="finance-nav no-print mb-6 flex snap-x gap-1 overflow-x-auto rounded-2xl border border-foreground/10 bg-foreground/[0.03] p-1.5 shadow-[inset_0_1px_0_0_hsl(var(--foreground)/0.06)] [scrollbar-width:none] sm:mb-10 [&::-webkit-scrollbar]:hidden"
         >
           {NAV.map((item) => (
             <NavLink key={item.to} to={href(item.to)} end={item.end} className={pillClass}>
