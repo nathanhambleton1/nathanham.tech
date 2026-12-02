@@ -13,7 +13,7 @@ import { useUnlock } from "@/components/UnlockProvider";
 const STATS = [
   { value: "150M+", label: "views" },
   { value: "20M+", label: "likes" },
-  { value: "800K+", label: "followers" },
+  { value: "750K+", label: "followers" },
 ];
 
 const SOCIAL_ICONS: Record<string, typeof Github> = { GitHub: Github, LinkedIn: Linkedin, TikTok: Video };
