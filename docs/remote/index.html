@@ -124,10 +124,11 @@ function show(text, on = false) { $("status").textContent = text; $("status").cl
 // Chrome refuses from any website. Safari (and every iPhone browser) allows it over http.
 function blocked() {
   if (location.protocol === "https:") {
-    let tried = true;
-    try { tried = sessionStorage.getItem("wentHttp"); sessionStorage.setItem("wentHttp", "1"); } catch {}
-    if (!tried) { location.replace(location.href.replace(/^https:/, "http:")); return "Opening…"; }
-    return "This only works at http://, not https://";
+    // Go to the http page, unless the browser just sent us straight back here.
+    let last = 0;
+    try { last = Number(sessionStorage.getItem("wentHttp")); sessionStorage.setItem("wentHttp", Date.now()); } catch {}
+    if (Date.now() - last > 5000) { location.replace(location.href.replace(/^https:/, "http:")); return "Opening…"; }
+    return "Your browser keeps switching this to https, which can’t reach the TV";
   }
   if (onSite && window.chrome && !/iPhone|iPad/.test(navigator.userAgent)) return "Chrome blocks this. Open it in Safari";
   return "";
