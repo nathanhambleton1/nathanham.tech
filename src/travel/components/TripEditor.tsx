@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { uploadImage } from "../lib/api";
 import { useCreateTrip, useDeleteTrip, useUpdateTrip } from "../lib/queries";
 import type { Trip } from "../lib/types";
+import { thumbUrl, UnreadableImageError } from "../lib/images";
 
 const schema = z.object({
   name: z.string().min(1, "Name your trip"),
@@ -72,7 +73,11 @@ export default function TripEditor({ open, onOpenChange, trip }: Props) {
       setCoverUrl(url);
     } catch (err) {
       console.error(err);
-      toast.error("Upload failed. Check the storage bucket setup.");
+      toast.error(
+        err instanceof UnreadableImageError
+          ? err.message
+          : "Upload failed. Check the storage bucket setup."
+      );
     } finally {
       setUploading(false);
     }
@@ -178,7 +183,7 @@ export default function TripEditor({ open, onOpenChange, trip }: Props) {
                 {coverUrl ? (
                   <div className="relative">
                     <img
-                      src={coverUrl}
+                      src={thumbUrl(coverUrl)}
                       alt="cover"
                       className="h-14 w-20 rounded object-cover"
                     />

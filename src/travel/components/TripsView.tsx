@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Pencil } from "lucide-react";
 import type { GlassWithDetails, Trip } from "../lib/types";
 import { formatDateRange } from "../lib/format";
+import { thumbUrl } from "../lib/images";
 
 interface Props {
   trips: Trip[];
@@ -59,7 +60,7 @@ export default function TripsView({
               <span className="tv-tape tv-tape--tl" aria-hidden />
               {cover ? (
                 <img
-                  src={cover}
+                  src={thumbUrl(cover)}
                   alt={trip.name}
                   className="h-44 w-full rounded object-cover"
                   loading="lazy"

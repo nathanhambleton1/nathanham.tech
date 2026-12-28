@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { MapPin } from "lucide-react";
 import type { GlassWithDetails } from "../lib/types";
 import { formatDate } from "../lib/format";
+import { thumbUrl } from "../lib/images";
 
 interface Props {
   glass: GlassWithDetails;
@@ -37,7 +38,7 @@ export default function PolaroidCard({ glass, onClick, index = 0 }: Props) {
     >
       <span className="tv-tape" aria-hidden />
       {cover ? (
-        <img src={cover} alt={glass.location_name} className="tv-polaroid__img" loading="lazy" />
+        <img src={thumbUrl(cover)} alt={glass.location_name} className="tv-polaroid__img" loading="lazy" />
       ) : (
         <div className="tv-polaroid__img grid place-items-center text-5xl">🥃</div>
       )}

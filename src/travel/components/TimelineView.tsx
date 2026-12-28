@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { MapPin } from "lucide-react";
 import type { GlassWithDetails } from "../lib/types";
 import { formatDate, getYear } from "../lib/format";
+import { thumbUrl } from "../lib/images";
 
 interface Props {
   glasses: GlassWithDetails[];
@@ -66,7 +67,7 @@ export default function TimelineView({ glasses, onSelect }: Props) {
               >
                 {(g.photos[0]?.url ?? g.glass_url) ? (
                   <img
-                    src={g.photos[0]?.url ?? g.glass_url ?? ""}
+                    src={thumbUrl(g.photos[0]?.url ?? g.glass_url ?? "")}
                     alt={g.location_name}
                     className="h-16 w-16 flex-shrink-0 rounded object-cover"
                   />

@@ -11,6 +11,7 @@ import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import type { GlassWithDetails } from "../lib/types";
 import { formatDate } from "../lib/format";
+import { thumbUrl } from "../lib/images";
 
 interface Props {
   glasses: GlassWithDetails[];
@@ -34,7 +35,7 @@ const PIN_SCALE_MAX = 1.35;
 
 function buildPinIcon(photoUrl?: string | null) {
   const inner = photoUrl
-    ? `<img src="${photoUrl}" alt="" />`
+    ? `<img src="${thumbUrl(photoUrl)}" alt="" />`
     : "<span>🥃</span>";
   return L.divIcon({
     className: "tv-pin-wrap",
@@ -182,7 +183,7 @@ export default function MapView({ glasses, onSelect }: Props) {
                 <div className="min-w-[140px]">
                   {(g.photos[0]?.url ?? g.glass_url) && (
                     <img
-                      src={g.photos[0]?.url ?? g.glass_url ?? ""}
+                      src={thumbUrl(g.photos[0]?.url ?? g.glass_url ?? "")}
                       alt={g.location_name}
                       className="mb-1.5 h-20 w-full rounded object-cover"
                     />

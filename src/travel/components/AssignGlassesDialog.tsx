@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useUpdateGlass } from "../lib/queries";
 import type { GlassWithDetails } from "../lib/types";
+import { thumbUrl } from "../lib/images";
 
 interface Props {
   open: boolean;
@@ -108,7 +109,7 @@ export default function AssignGlassesDialog({
                   >
                     {img ? (
                       <img
-                        src={img}
+                        src={thumbUrl(img)}
                         alt={g.location_name}
                         className="mb-2 h-24 w-full rounded-lg object-cover"
                         loading="lazy"

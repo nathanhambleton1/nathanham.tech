@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { uploadImage } from "../lib/api";
 import { useAddPhoto, useDeletePhoto, useReorderPhotos } from "../lib/queries";
 import type { Photo } from "../lib/types";
+import { thumbUrl, UnreadableImageError } from "../lib/images";
 
 interface Props {
   glassId: string;
@@ -44,7 +45,11 @@ export default function PhotoUploader({ glassId, photos }: Props) {
       toast.success("Photos added 📸");
     } catch (err) {
       console.error(err);
-      toast.error("Upload failed. Check the storage bucket setup.");
+      toast.error(
+        err instanceof UnreadableImageError
+          ? err.message
+          : "Upload failed. Check the storage bucket setup."
+      );
     } finally {
       setBusy(false);
     }
@@ -81,7 +86,7 @@ export default function PhotoUploader({ glassId, photos }: Props) {
             }`}
           >
             <img
-              src={p.url}
+              src={thumbUrl(p.url)}
               alt={p.caption ?? ""}
               className="h-20 w-20 rounded-md object-cover pointer-events-none"
             />

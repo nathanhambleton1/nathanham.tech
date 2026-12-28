@@ -42,6 +42,7 @@ import {
 } from "../lib/queries";
 import PhotoUploader from "./PhotoUploader";
 import type { GlassWithDetails, Trip } from "../lib/types";
+import { thumbUrl, UnreadableImageError } from "../lib/images";
 
 const schema = z.object({
   location_name: z.string().min(1, "Pick or name this place"),
@@ -306,7 +307,11 @@ export default function GlassEditor({
       setGlassUrl(url);
     } catch (err) {
       console.error(err);
-      toast.error("Upload failed. Check the storage bucket setup.");
+      toast.error(
+        err instanceof UnreadableImageError
+          ? err.message
+          : "Upload failed. Check the storage bucket setup."
+      );
     } finally {
       setUploadingGlass(false);
     }
@@ -342,7 +347,11 @@ export default function GlassEditor({
       onOpenChange(false);
     } catch (err) {
       console.error(err);
-      toast.error("Could not save. Is the database set up?");
+      toast.error(
+        err instanceof UnreadableImageError
+          ? err.message
+          : "Could not save. Is the database set up?"
+      );
     }
   };
 
@@ -466,7 +475,7 @@ export default function GlassEditor({
               {glassUrl ? (
                 <div className="relative">
                   <img
-                    src={glassUrl}
+                    src={thumbUrl(glassUrl)}
                     alt="shot glass"
                     className="h-20 w-20 rounded-md object-cover"
                   />
