@@ -96,7 +96,29 @@ export function gameLoading(game) {
   update(game);
   return { backdrop, matchup, update };
 }
-const LIVE_STAGES = ['Finding a source', 'Connecting', 'Loading video', 'Starting'];
+// The Mac's title loading screen: a slowly breathing backdrop, title logo (or
+// readable title when a logo is missing), and the episode below it.
+export function titleLoading(want) {
+  const backdrop = h('div.loading-art', { 'aria-hidden': 'true' }, picture([want.image, want.poster], '', false));
+  const heading = h('h1', null, want.name);
+  const episode = h('p.loading-episode', null, want.episodeName);
+  episode.hidden = !want.episodeName;
+  if (web(want.logo)) {
+    const logo = h('img.title-logo', { alt: want.name });
+    logo.onload = () => heading.replaceChildren(logo);
+    logo.src = want.logo;
+  }
+  return { backdrop, heading, episode };
+}
+
+const START_STAGES = ['Finding a source', 'Connecting', 'Loading video', 'Starting'];
+const STAGE_STARTS = [0, 0.1, 0.45, 0.8, 0.97];
+const STAGE_PACE = [2000, 5000, 3000, 1500];
+// Ease toward the next stage without claiming to have reached it.
+export function startupFill(stage, elapsed) {
+  const start = STAGE_STARTS[stage], end = STAGE_STARTS[stage + 1];
+  return start + (end - start) * 0.9 * (1 - Math.exp(-Math.max(0, elapsed) / STAGE_PACE[stage]));
+}
 
 export class Player {
   // want: { type, id, videoId, name, episodeName, poster, image, logo, minutes, title, videos, resume, live }
@@ -133,21 +155,21 @@ export class Player {
     this.name = h('div', null, h('b', null, this.want.name), this.sub = h('small'));
     const game = this.want.game;
     this.gameView = live && game ? gameLoading(game) : null;
-    this.heading = h('h1', null, this.want.name);
-    this.episode = h('p');
+    this.startFill = h('i');
+    this.startLabels = START_STAGES.map(label => h('span', null, label));
+    this.startProgress = h('div.start-progress', null,
+      h('div.start-progress-track', { role: 'progressbar', 'aria-label': 'Playback startup stage', 'aria-valuemin': 1, 'aria-valuemax': 4 }, this.startFill),
+      h('div.start-progress-labels', null, this.startLabels));
     if (this.gameView) {
-      this.liveFill = h('i');
-      this.liveLabels = LIVE_STAGES.map(label => h('span', null, label));
-      this.liveProgress = h('div.live-progress', null,
-        h('div.live-progress-track', { role: 'progressbar', 'aria-label': 'Live connection stage', 'aria-valuemin': 1, 'aria-valuemax': 4 }, this.liveFill),
-        h('div.live-progress-labels', null, this.liveLabels));
+      this.episode = h('p');
       this.nextScoreAt = Date.now() + 30000;
       this.loading = h('div.loading.game-loading', null, this.gameView.backdrop, h('div.game-loading-vignette'),
-        h('div.loading-text.live-loading-text', null, this.gameView.matchup, this.step, this.liveProgress, this.line));
+        h('div.loading-text.live-loading-text', null, this.gameView.matchup, this.step, this.startProgress, this.line));
     } else {
-      this.loading = h('div.loading', null, this.want.image && h('div.loading-art', { style: `background-image:url("${this.want.image}")` }),
-        h('div.loading-text', null, this.heading, this.episode, this.step, this.line));
-      if (web(this.want.logo)) { const logo = h('img.title-logo', { alt: this.want.name }); logo.onload = () => this.heading.replaceChildren(logo); logo.src = this.want.logo; }
+      const title = titleLoading(this.want);
+      this.episode = title.episode;
+      this.loading = h('div.loading.title-loading-screen', null, title.backdrop, h('div.title-loading-vignette'),
+        h('div.loading-text.title-loading-text', null, h('div.loading-identity', null, title.heading, title.episode), this.step, this.startProgress, this.line));
     }
     this.spin = h('div.spin', { hidden: true }, spinner());
     this.playButton = round('pause', 'Pause', () => this.toggle());
@@ -211,23 +233,34 @@ export class Player {
     this.spin.hidden = true;
     this.el.classList.add('busy');
     this.episode.textContent = this.want.episodeName || '';
+    this.episode.hidden = !this.want.episodeName;
     this.sub.textContent = this.want.episodeName || '';
     this.next.hidden = !this.upNext();
-    if (this.liveProgress) { this.liveProgress.hidden = false; this.setLiveStage(0, step); }
-    else this.step.replaceChildren(spinner(), step);
+    this.startProgress.hidden = false;
+    this.startPhase = -1;
+    this.setStartStage(0, step);
     this.line.textContent = line;
   }
-  setLiveStage(stage, text) {
-    if (!this.liveProgress || this.state !== 'loading') return;
-    this.step.textContent = text || LIVE_STAGES[stage];
-    this.liveFill.style.width = [10, 45, 80, 97][stage] + '%';
-    this.liveFill.parentElement.setAttribute('aria-valuenow', String(stage + 1));
-    this.liveFill.parentElement.setAttribute('aria-valuetext', LIVE_STAGES[stage]);
-    this.liveLabels.forEach((label, i) => {
+  setStartStage(stage, text) {
+    if (this.state !== 'loading' || stage < this.startPhase || stage < 0 || stage >= START_STAGES.length) return;
+    if (stage === this.startPhase) {
+      if (text) this.step.textContent = text;
+      return;
+    }
+    this.startPhase = stage;
+    this.stageSince = Date.now();
+    this.step.textContent = text || START_STAGES[stage];
+    this.updateStartFill();
+    this.startFill.parentElement.setAttribute('aria-valuenow', String(stage + 1));
+    this.startFill.parentElement.setAttribute('aria-valuetext', START_STAGES[stage]);
+    this.startLabels.forEach((label, i) => {
       label.classList.toggle('current', i === stage);
       label.classList.toggle('done', i < stage);
-      label.replaceChildren(...(i < stage ? [icon('check'), LIVE_STAGES[i]] : [LIVE_STAGES[i]]));
+      label.replaceChildren(...(i < stage ? [icon('check'), START_STAGES[i]] : [START_STAGES[i]]));
     });
+  }
+  updateStartFill() {
+    if (this.startPhase >= 0) this.startFill.style.width = Math.max(1.8, startupFill(this.startPhase, Date.now() - this.stageSince) * 100) + '%';
   }
   describe(o) { return this.want.live ? o.channel + (o.height ? '  ·  ' + TV.streams.label(o) : '') : TV.streams.summary(o); }
   upNext() { return this.want.type === 'series' && this.want.videos ? S.nextEpisode(this.want.videoId, this.want.videos) : null; }
@@ -243,7 +276,7 @@ export class Player {
     this.external = [];
     this.ending(false);
     let option = this.option = this.versions[this.index];
-    this.announce(this.describe(option), this.trouble ? this.trouble + '. Trying another' : want.live ? 'Connecting to the channel' : 'Getting the video');
+    this.announce(this.describe(option), this.trouble ? this.trouble + '. Trying another' : want.live ? 'Finding a channel' : 'Finding a source');
     let url = option.url, reason;
     if (!want.live) {
       const answer = await new Promise(r => this.exact ? TV.streams.address(option, (u, why) => r([u ? this.index : -1, u, why])) : TV.streams.first(this.versions, this.index, (i, u, why) => r([i, u, why])));
@@ -255,8 +288,7 @@ export class Player {
       this.line.textContent = this.describe(option);
     }
     this.url = url;
-    if (this.liveProgress) this.setLiveStage(1, this.trouble ? 'Trying another source' : 'Connecting');
-    else this.step.replaceChildren(spinner(), 'Loading video');
+    this.setStartStage(1, this.trouble ? 'Trying another source' : 'Connecting');
     const failed = why => {
       if (over()) return;
       console.info('[tv] moved on:', why && why.message);
@@ -269,17 +301,21 @@ export class Player {
     };
     const engine = this.engine = new Engine(this.video, {
       failed,
-      stage: step => { if (!over() && want.live) this.setLiveStage(step); },
+      stage: step => { if (!over()) this.setStartStage(step); },
       silent: () => { if (over()) return; this.silent.push(url); failed(new Error('That version’s sound doesn’t play in this browser')); },
     });
     let limit;
     try {
       const open = async () => {
         await engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live });
-        if (over() || !want.live) return;
-        this.setLiveStage(3);
-        // A live channel is not working just because its metadata arrived. Wait
-        // for playback to start, unless the browser needs an explicit Play tap.
+        if (over()) return;
+        // Reject short service notice clips before playing them.
+        if (!want.live && want.minutes > 15 && engine.duration && engine.duration < want.minutes * 60 * 0.3) {
+          throw new Error((option.service || 'The add-on') + ' turned that one down');
+        }
+        this.setStartStage(3);
+        // Metadata alone doesn't mean playback is ready. Keep the title visible
+        // until the first play succeeds, or the browser requires a manual tap.
         try { await this.video.play(); }
         catch (e) { if (e.name !== 'NotAllowedError') throw e; }
       };
@@ -287,8 +323,6 @@ export class Player {
     } catch (e) { if (!over()) { engine.close(); failed(e); } return; } finally { clearTimeout(limit); }
     if (over()) return;
     this.duration = engine.duration;
-    // Debrid services answer with a short notice clip when they turn a file down.
-    if (!want.live && want.minutes > 15 && this.duration && this.duration < want.minutes * 60 * 0.3) { engine.close(); return failed(new Error((option.service || 'The add-on') + ' turned that one down')); }
     this.trouble = '';
     this.state = 'playing';
     this.lastSave = Date.now();
@@ -296,8 +330,7 @@ export class Player {
     this.loading.hidden = true;
     this.el.classList.remove('busy');
     console.info('[tv] playing', engine.mode, engine.videoType || '', engine.audio.map(a => a.codec + ':' + a.language).join(' '));
-    if (!want.live) this.video.play().catch(() => this.paused());
-    else this.paused(); // autoplay may require a real click on Play
+    this.paused(); // autoplay may require a real click on Play
     this.show();
     if (want.live) { if (!this.video.paused) TV.sports.worked(option, true); return; }
     TV.streams.remember(want.videoId, option, true);
@@ -318,7 +351,7 @@ export class Player {
     this.el.classList.add('busy');
     this.spin.hidden = true;
     this.line.textContent = '';
-    if (this.liveProgress) this.liveProgress.hidden = true;
+    this.startProgress.hidden = true;
     const url = this.silent[0] || this.url;
     this.step.replaceChildren(h('span.why', null, why), h('span.buttons', null, this.want.live && button('cycle', 'Try again', () => this.retryLive(), '.main'), button('left', 'Go Back', () => this.leave()),
       this.versions.length > 0 && button('versions', this.want.live ? 'Channels' : 'Versions', () => this.pickVersion()), url && button('out', 'Play in Another App', () => this.elsewhere(url))));
@@ -412,6 +445,7 @@ export class Player {
     does();
   }
   tick() {
+    if (this.state === 'loading') this.updateStartFill();
     if (this.state === 'loading' && this.gameView && Date.now() >= this.nextScoreAt) {
       this.nextScoreAt = Date.now() + 30000;
       TV.sports.refreshGame(this.want.game, fresh => { if (fresh && !this.gone && this.state === 'loading') this.gameView.update(fresh); });

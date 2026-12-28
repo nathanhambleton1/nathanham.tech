@@ -29,7 +29,7 @@ function load() {
 export class Unplayable extends Error {}
 
 export class Engine {
-  // on: { failed(reason), silent() }
+  // on: { failed(reason), silent(), stage(number) }
   constructor(video, on) {
     this.video = video;
     this.on = on;
@@ -39,10 +39,18 @@ export class Engine {
     this.duration = 0;
     this.run = 0;
     this.closed = false;
+    this.startStage = -1;
+  }
+
+  reportStage(stage) {
+    if (this.closed || stage <= this.startStage) return;
+    this.startStage = stage;
+    if (this.on.stage) this.on.stage(stage);
   }
 
   async open(url, { start = 0, language = 'en', live = false } = {}) {
     if (live || /\.m3u8(\?|$)/i.test(url)) return this.hls(url, start);
+    this.reportStage(1);
     let readable = true;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 6000);
     try {
@@ -60,6 +68,7 @@ export class Engine {
     } finally { clearTimeout(timer); }
     if (this.closed) return;
     if (!readable) return this.blind(url, start);
+    this.reportStage(2);
     return this.inspect(url, start, language);
   }
 
@@ -109,14 +118,22 @@ export class Engine {
     return new Promise((ok, bad) => {
       const v = this.video;
       let ready = false;
+      const arriving = () => this.reportStage(2);
+      const clearProgress = () => {
+        if (v.removeEventListener) v.removeEventListener('progress', arriving);
+        if (this.nativeProgress === arriving) this.nativeProgress = null;
+      };
+      this.nativeProgress = arriving;
+      if (v.addEventListener) v.addEventListener('progress', arriving);
       v.onloadedmetadata = () => {
         ready = true;
         this.duration = isFinite(v.duration) ? v.duration : 0;
         if (start) v.currentTime = start;
-        if (this.on.stage) this.on.stage(3);
+        clearProgress();
+        this.reportStage(3);
         ok();
       };
-      v.onerror = () => { const why = new Unplayable('The browser couldn’t play it'); if (ready) this.fail(why); else bad(why); };
+      v.onerror = () => { clearProgress(); const why = new Unplayable('The browser couldn’t play it'); if (ready) this.fail(why); else bad(why); };
       v.src = url;
       v.load();
     });
@@ -139,19 +156,13 @@ export class Engine {
   async hls(url, start) {
     const v = this.video, H = window.Hls;
     const native = v.canPlayType('application/vnd.apple.mpegurl') || v.canPlayType('application/x-mpegURL');
-    if (this.on.stage) this.on.stage(1);
+    this.reportStage(1);
     if (native || !H || !H.isSupported()) {
       // Safari's native HLS can play direct live playlists without needing the
       // JavaScript engine's cross-origin requests. Never bypass access controls.
       this.mode = 'hls-native';
-      // A native playlist's progress means data is arriving; the metadata event
-      // advances the player to Starting. Don't regress the stage afterward.
-      const arriving = () => { if (v.readyState < 1 && this.on.stage) this.on.stage(2); };
-      v.addEventListener && v.addEventListener('progress', arriving);
-      this.nativeProgress = arriving;
       try { return await this.plain(url, start); }
       catch (e) { if (this.closed || !H || !H.isSupported()) throw e; }
-      finally { if (v.removeEventListener) v.removeEventListener('progress', arriving); this.nativeProgress = null; }
     }
     this.mode = 'hls';
     try {
@@ -160,10 +171,10 @@ export class Engine {
         const hls = this.player = new H({ maxBufferLength: 30, backBufferLength: 60, startPosition: start || -1, manifestLoadingTimeOut: 8000 });
         v.onloadedmetadata = () => {
           ready = true; this.duration = isFinite(v.duration) ? v.duration : 0;
-          if (this.on.stage) this.on.stage(3);
+          this.reportStage(3);
           ok();
         };
-        hls.on(H.Events.MANIFEST_PARSED, () => { if (this.on.stage) this.on.stage(2); });
+        hls.on(H.Events.MANIFEST_PARSED, () => { this.reportStage(2); });
         hls.on(H.Events.ERROR, (e, d) => {
           if (!d.fatal || this.closed) return;
           if (!ready) return bad(new Unplayable('The channel didn’t answer'));
@@ -210,7 +221,7 @@ export class Engine {
       (function check() {
         if (mine.closed) return;
         if (mine.broken) return bad(mine.broken);
-        if (v.readyState >= 1 && mine.holds(start)) { if (start) v.currentTime = start; mine.started = true; return ok(); }
+        if (v.readyState >= 1 && mine.holds(start)) { if (start) v.currentTime = start; mine.started = true; mine.reportStage(3); return ok(); }
         setTimeout(check, 60);
       })();
     });

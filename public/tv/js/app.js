@@ -232,7 +232,7 @@ function title(type, id) {
     const done = !resumeAt(at.id) && (watched[at.id] || (!(state.timeOffset > 0) && state.timesWatched > 0));
     return done ? S.nextEpisode(at.id, all) || at : at;
   }
-  const want = v => ({ type, id, videoId: v.id, name: meta.name, title: meta.name, poster: meta.poster, logo: meta.logo, videos: meta.videos, image: S.background(id, true),
+  const want = v => ({ type, id, videoId: v.id, name: meta.name, title: meta.name, poster: meta.poster, logo: meta.logo, videos: meta.videos, image: web(meta.background) || S.background(id, true),
     episodeName: series ? [S.episodeLabel(v.id), v.name || v.title].filter(Boolean).join('  ·  ') : '', minutes: TV.minutes(meta.runtime) || parseInt(meta.runtime, 10) || 0 });
   // Looked up once per video and kept while the page is open.
   function versions(v) {
