@@ -72,6 +72,32 @@ function otherApps(url) {
   return /Mac/.test(ua) ? [['IINA', 'iina://weblink?url=' + u]] : [];
 }
 
+// The Mac's GameBackdrop + Matchup: team colours, faint logos, the score and status.
+export function gameLoading(game) {
+  const color = team => /^[a-f0-9]{6}$/i.test(team.color || '') ? '#' + team.color : '#273142';
+  const logo = (team, faint) => {
+    const box = h('div' + (faint ? '.game-faint-logo' : '.match-logo'));
+    if (web(team.logo)) {
+      const image = h('img', { src: team.logo, alt: '', onerror: () => { image.remove(); if (!faint) box.textContent = team.name.slice(0, 1); } });
+      box.append(image);
+    } else if (!faint) box.textContent = team.name.slice(0, 1);
+    return box;
+  };
+  const team = t => h('div.match-team', null, logo(t, false), h('b', null, (t.rank ? '#' + t.rank + ' ' : '') + t.name));
+  const backdrop = h('div.game-loading-art', { 'aria-hidden': 'true', style: 'background:linear-gradient(100deg,' + color(game.away) + ',' + color(game.home) + ')' }, logo(game.away, true), logo(game.home, true));
+  const score = h('div.match-score'), status = h('div.match-status'), league = h('p.match-league', null, game.league.toUpperCase());
+  const matchup = h('div.matchup', null, h('div.match-row', null, team(game.away), h('div.match-center', null, score, status), team(game.home)), league);
+  function update(g) {
+    const hasScore = g.live && g.away.score !== '' && g.home.score !== '';
+    score.replaceChildren(...(hasScore ? [h('span', null, g.away.score), h('span.match-dash', null, '–'), h('span', null, g.home.score)] : [h('span.match-vs', null, 'vs')]));
+    status.replaceChildren(...(g.live ? [h('span.tag.live.match-live', null, 'LIVE'), g.status || 'Live'] :
+      ['Starts ' + new Date(g.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })]));
+  }
+  update(game);
+  return { backdrop, matchup, update };
+}
+const LIVE_STAGES = ['Finding a source', 'Connecting', 'Loading video', 'Starting'];
+
 export class Player {
   // want: { type, id, videoId, name, episodeName, poster, image, logo, minutes, title, videos, resume, live }
   // options: find(done(list, why not)), index (a version picked by hand), changed(videoId, position, duration), closed()
@@ -105,9 +131,24 @@ export class Player {
     this.step = h('p.step');
     this.line = h('p.dim');
     this.name = h('div', null, h('b', null, this.want.name), this.sub = h('small'));
-    this.loading = h('div.loading', null, this.want.image && h('div.loading-art', { style: `background-image:url("${this.want.image}")` }),
-      h('div.loading-text', null, this.heading = h('h1', null, this.want.name), this.episode = h('p'), this.step, this.line));
-    if (web(this.want.logo)) { const logo = h('img.title-logo', { alt: this.want.name }); logo.onload = () => this.heading.replaceChildren(logo); logo.src = this.want.logo; }
+    const game = this.want.game;
+    this.gameView = live && game ? gameLoading(game) : null;
+    this.heading = h('h1', null, this.want.name);
+    this.episode = h('p');
+    if (this.gameView) {
+      this.liveFill = h('i');
+      this.liveLabels = LIVE_STAGES.map(label => h('span', null, label));
+      this.liveProgress = h('div.live-progress', null,
+        h('div.live-progress-track', { role: 'progressbar', 'aria-label': 'Live connection stage', 'aria-valuemin': 1, 'aria-valuemax': 4 }, this.liveFill),
+        h('div.live-progress-labels', null, this.liveLabels));
+      this.nextScoreAt = Date.now() + 30000;
+      this.loading = h('div.loading.game-loading', null, this.gameView.backdrop, h('div.game-loading-vignette'),
+        h('div.loading-text.live-loading-text', null, this.gameView.matchup, this.step, this.liveProgress, this.line));
+    } else {
+      this.loading = h('div.loading', null, this.want.image && h('div.loading-art', { style: `background-image:url("${this.want.image}")` }),
+        h('div.loading-text', null, this.heading, this.episode, this.step, this.line));
+      if (web(this.want.logo)) { const logo = h('img.title-logo', { alt: this.want.name }); logo.onload = () => this.heading.replaceChildren(logo); logo.src = this.want.logo; }
+    }
     this.spin = h('div.spin', { hidden: true }, spinner());
     this.playButton = round('pause', 'Pause', () => this.toggle());
     this.sound = round('volume', 'Mute', () => { v.muted = !v.muted; });
@@ -151,6 +192,7 @@ export class Player {
     on(v, 'play', () => this.paused()); on(v, 'pause', () => { this.paused(); this.save(); });
     on(v, 'waiting', () => { if (this.state === 'playing') this.spin.hidden = false; });
     for (const n of ['playing', 'canplay', 'seeked']) on(v, n, () => { this.spin.hidden = true; });
+    on(v, 'playing', () => { if (this.want.live && this.state === 'playing' && this.option) TV.sports.worked(this.option, true); });
     on(v, 'volumechange', () => { this.sound.replaceChildren(icon(v.muted || !v.volume ? 'muted' : 'volume')); this.level.value = v.muted ? 0 : v.volume; });
     on(v, 'ended', () => this.ended());
     on(document, 'fullscreenchange', () => this.setNativeFullscreen(document.fullscreenElement === v || !!v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'fullscreen'));
@@ -171,8 +213,21 @@ export class Player {
     this.episode.textContent = this.want.episodeName || '';
     this.sub.textContent = this.want.episodeName || '';
     this.next.hidden = !this.upNext();
-    this.step.replaceChildren(spinner(), step);
+    if (this.liveProgress) { this.liveProgress.hidden = false; this.setLiveStage(0, step); }
+    else this.step.replaceChildren(spinner(), step);
     this.line.textContent = line;
+  }
+  setLiveStage(stage, text) {
+    if (!this.liveProgress || this.state !== 'loading') return;
+    this.step.textContent = text || LIVE_STAGES[stage];
+    this.liveFill.style.width = [10, 45, 80, 97][stage] + '%';
+    this.liveFill.parentElement.setAttribute('aria-valuenow', String(stage + 1));
+    this.liveFill.parentElement.setAttribute('aria-valuetext', LIVE_STAGES[stage]);
+    this.liveLabels.forEach((label, i) => {
+      label.classList.toggle('current', i === stage);
+      label.classList.toggle('done', i < stage);
+      label.replaceChildren(...(i < stage ? [icon('check'), LIVE_STAGES[i]] : [LIVE_STAGES[i]]));
+    });
   }
   describe(o) { return this.want.live ? o.channel + (o.height ? '  ·  ' + TV.streams.label(o) : '') : TV.streams.summary(o); }
   upNext() { return this.want.type === 'series' && this.want.videos ? S.nextEpisode(this.want.videoId, this.want.videos) : null; }
@@ -200,7 +255,8 @@ export class Player {
       this.line.textContent = this.describe(option);
     }
     this.url = url;
-    this.step.replaceChildren(spinner(), 'Loading video');
+    if (this.liveProgress) this.setLiveStage(1, this.trouble ? 'Trying another source' : 'Connecting');
+    else this.step.replaceChildren(spinner(), 'Loading video');
     const failed = why => {
       if (over()) return;
       console.info('[tv] moved on:', why && why.message);
@@ -209,15 +265,25 @@ export class Player {
       this.exact = false;
       const from = this.state === 'loading' ? at : this.position;
       if (tries + 1 < (want.live ? 12 : 8) && this.versions[this.index + 1]) { this.index++; return this.start(from, tries + 1); }
-      this.give(want.live ? 'None of the channels for this game are working right now.' : 'None of these versions would play in this browser. Last problem: ' + this.trouble + '.');
+      this.give(want.live ? ('None of the available channels could play in this browser. ' + (option.needsHeaders ? 'Some sources need headers only a native player can use.' : this.trouble + '.')) : 'None of these versions would play in this browser. Last problem: ' + this.trouble + '.');
     };
     const engine = this.engine = new Engine(this.video, {
       failed,
+      stage: step => { if (!over() && want.live) this.setLiveStage(step); },
       silent: () => { if (over()) return; this.silent.push(url); failed(new Error('That version’s sound doesn’t play in this browser')); },
     });
     let limit;
     try {
-      await Promise.race([engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live }), new Promise((ok, bad) => { limit = setTimeout(() => bad(new Error('That version was too slow')), want.live ? 20000 : this.versions[this.index + 1] ? 15000 : 45000); })]);
+      const open = async () => {
+        await engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live });
+        if (over() || !want.live) return;
+        this.setLiveStage(3);
+        // A live channel is not working just because its metadata arrived. Wait
+        // for playback to start, unless the browser needs an explicit Play tap.
+        try { await this.video.play(); }
+        catch (e) { if (e.name !== 'NotAllowedError') throw e; }
+      };
+      await Promise.race([open(), new Promise((ok, bad) => { limit = setTimeout(() => bad(new Error('That version was too slow')), want.live ? 18000 : this.versions[this.index + 1] ? 15000 : 45000); })]);
     } catch (e) { if (!over()) { engine.close(); failed(e); } return; } finally { clearTimeout(limit); }
     if (over()) return;
     this.duration = engine.duration;
@@ -230,9 +296,10 @@ export class Player {
     this.loading.hidden = true;
     this.el.classList.remove('busy');
     console.info('[tv] playing', engine.mode, engine.videoType || '', engine.audio.map(a => a.codec + ':' + a.language).join(' '));
-    this.video.play().catch(() => this.paused()); // a browser may want a click first
+    if (!want.live) this.video.play().catch(() => this.paused());
+    else this.paused(); // autoplay may require a real click on Play
     this.show();
-    if (want.live) return TV.sports.worked(option, true);
+    if (want.live) { if (!this.video.paused) TV.sports.worked(option, true); return; }
     TV.streams.remember(want.videoId, option, true);
     TV.streams.subtitles(want, option, list => {
       if (over()) return;
@@ -251,9 +318,24 @@ export class Player {
     this.el.classList.add('busy');
     this.spin.hidden = true;
     this.line.textContent = '';
+    if (this.liveProgress) this.liveProgress.hidden = true;
     const url = this.silent[0] || this.url;
-    this.step.replaceChildren(h('span.why', null, why), h('span.buttons', null, button('left', 'Go Back', () => this.leave()),
+    this.step.replaceChildren(h('span.why', null, why), h('span.buttons', null, this.want.live && button('cycle', 'Try again', () => this.retryLive(), '.main'), button('left', 'Go Back', () => this.leave()),
       this.versions.length > 0 && button('versions', this.want.live ? 'Channels' : 'Versions', () => this.pickVersion()), url && button('out', 'Play in Another App', () => this.elsewhere(url))));
+  }
+  retryLive() {
+    if (!this.want.live || this.gone) return;
+    const mine = ++this.session;
+    if (this.engine) this.engine.close();
+    this.versions = []; this.index = 0; this.trouble = ''; this.url = null; this.state = 'loading';
+    if (this.want.game) { this.want.game.channels = []; this.want.game.sourcePending = true; }
+    this.announce('', 'Finding a channel for this game');
+    this.options.find((list, why) => {
+      if (mine !== this.session || this.gone) return;
+      this.versions = list;
+      if (!list.length) return this.give(why);
+      this.start(0);
+    });
   }
   elsewhere(url) {
     sheet('Play in another app', 'For videos this browser can’t play. Your place isn’t saved from there.', [
@@ -330,6 +412,10 @@ export class Player {
     does();
   }
   tick() {
+    if (this.state === 'loading' && this.gameView && Date.now() >= this.nextScoreAt) {
+      this.nextScoreAt = Date.now() + 30000;
+      TV.sports.refreshGame(this.want.game, fresh => { if (fresh && !this.gone && this.state === 'loading') this.gameView.update(fresh); });
+    }
     if (this.state !== 'playing') return;
     const v = this.video;
     if (!v.seeking && this.dragging === undefined) this.position = v.currentTime;

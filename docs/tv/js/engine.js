@@ -108,12 +108,15 @@ export class Engine {
   plain(url, start) {
     return new Promise((ok, bad) => {
       const v = this.video;
+      let ready = false;
       v.onloadedmetadata = () => {
+        ready = true;
         this.duration = isFinite(v.duration) ? v.duration : 0;
         if (start) v.currentTime = start;
+        if (this.on.stage) this.on.stage(3);
         ok();
       };
-      v.onerror = () => { const why = new Unplayable('The browser couldn’t play it'); bad(why); if (v.readyState) this.fail(why); };
+      v.onerror = () => { const why = new Unplayable('The browser couldn’t play it'); if (ready) this.fail(why); else bad(why); };
       v.src = url;
       v.load();
     });
@@ -133,24 +136,52 @@ export class Engine {
     }, 500);
   }
 
-  hls(url, start) {
+  async hls(url, start) {
+    const v = this.video, H = window.Hls;
+    const native = v.canPlayType('application/vnd.apple.mpegurl') || v.canPlayType('application/x-mpegURL');
+    if (this.on.stage) this.on.stage(1);
+    if (native || !H || !H.isSupported()) {
+      // Safari's native HLS can play direct live playlists without needing the
+      // JavaScript engine's cross-origin requests. Never bypass access controls.
+      this.mode = 'hls-native';
+      // A native playlist's progress means data is arriving; the metadata event
+      // advances the player to Starting. Don't regress the stage afterward.
+      const arriving = () => { if (v.readyState < 1 && this.on.stage) this.on.stage(2); };
+      v.addEventListener && v.addEventListener('progress', arriving);
+      this.nativeProgress = arriving;
+      try { return await this.plain(url, start); }
+      catch (e) { if (this.closed || !H || !H.isSupported()) throw e; }
+      finally { if (v.removeEventListener) v.removeEventListener('progress', arriving); this.nativeProgress = null; }
+    }
     this.mode = 'hls';
-    const H = window.Hls;
-    if (!H || !H.isSupported()) return this.plain(url, start);
-    return new Promise((ok, bad) => {
-      let ready = false, retries = 0;
-      const hls = this.player = new H({ maxBufferLength: 30, backBufferLength: 60, startPosition: start || -1, manifestLoadingTimeOut: 12000 });
-      this.video.onloadedmetadata = () => { ready = true; this.duration = isFinite(this.video.duration) ? this.video.duration : 0; ok(); };
-      hls.on(H.Events.ERROR, (e, d) => {
-        if (!d.fatal || this.closed) return;
-        if (!ready) return bad(new Unplayable('The channel didn’t answer'));
-        if (++retries > 4) return this.fail(new Unplayable('The channel stopped'));
-        if (d.type === H.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else setTimeout(() => !this.closed && hls.startLoad(), 1500);
+    try {
+      await new Promise((ok, bad) => {
+        let ready = false, retries = 0;
+        const hls = this.player = new H({ maxBufferLength: 30, backBufferLength: 60, startPosition: start || -1, manifestLoadingTimeOut: 8000 });
+        v.onloadedmetadata = () => {
+          ready = true; this.duration = isFinite(v.duration) ? v.duration : 0;
+          if (this.on.stage) this.on.stage(3);
+          ok();
+        };
+        hls.on(H.Events.MANIFEST_PARSED, () => { if (this.on.stage) this.on.stage(2); });
+        hls.on(H.Events.ERROR, (e, d) => {
+          if (!d.fatal || this.closed) return;
+          if (!ready) return bad(new Unplayable('The channel didn’t answer'));
+          if (++retries > 2) return this.fail(new Unplayable('The channel stopped'));
+          if (d.type === H.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else setTimeout(() => { if (!this.closed) hls.startLoad(); }, 1500);
+        });
+        hls.on(H.Events.FRAG_BUFFERED, () => { retries = 0; });
+        hls.loadSource(url);
+        hls.attachMedia(v);
       });
-      hls.on(H.Events.FRAG_BUFFERED, () => { retries = 0; });
-      hls.loadSource(url);
-      hls.attachMedia(this.video);
-    });
+    } catch (e) {
+      if (this.closed || native || /\.m3u8(?:[?#]|$)/i.test(url)) throw e;
+      // Some live add-ons expose regular video links instead of HLS playlists.
+      if (this.player) this.player.destroy();
+      this.player = null;
+      this.mode = 'hls-direct';
+      return this.plain(url, start);
+    }
   }
 
   // ---- Repacking ----
@@ -378,6 +409,7 @@ export class Engine {
     clearTimeout(this.seekTimer);
     const v = this.video;
     if (this.seeking) v.removeEventListener('seeking', this.seeking);
+    if (this.nativeProgress && v.removeEventListener) v.removeEventListener('progress', this.nativeProgress);
     v.onerror = v.onloadedmetadata = null;
     if (this.player) this.player.destroy();
     try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}

@@ -17,9 +17,9 @@ TV.finder = (function () {
   }
   function pick(m, type) {
     var years = TV.years(m);
-    return { type: type, id: m.imdb_id || m.id || '', name: m.name || '', poster: m.poster || '', logo: m.logo || '', description: m.description || '',
+    return { type: type, id: m.imdb_id || m.id || '', name: m.name || '', poster: m.poster || '', background: m.background || '', logo: m.logo || '', description: m.description || '',
       years: years, year: Number((/\d{4}/.exec(years) || [])[0]) || 0, rating: parseFloat(m.imdbRating) || 0, minutes: TV.minutes(m.runtime),
-      popularity: Number(m.popularity) || 0, genres: m.genres || m.genre || [] };
+      popularity: Number(m.popularity) || 0, genres: Array.isArray(m.genres) ? m.genres : Array.isArray(m.genre) ? m.genre : typeof m.genre === 'string' ? [m.genre] : [] };
   }
   // "2019  ·  ★ 7.8  ·  1h 52m  ·  Crime, Drama"
   function facts(p) {

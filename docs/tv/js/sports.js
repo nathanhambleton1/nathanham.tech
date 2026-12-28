@@ -30,6 +30,10 @@ TV.sports = (function () {
   function network(name) { var k = squash(name); return ALIASES.hasOwnProperty(k) ? ALIASES[k] : k; }
 
   // ---- Games ----
+  var SCHOOLS = { 'nc state': 'north carolina state', lsu: 'louisiana state', byu: 'brigham young', smu: 'southern methodist',
+    tcu: 'texas christian', ucf: 'central florida', usc: 'southern california', uconn: 'connecticut', 'ole miss': 'mississippi',
+    pitt: 'pittsburgh', umass: 'massachusetts', fiu: 'florida international', fau: 'florida atlantic', unlv: 'nevada las vegas',
+    utep: 'texas el paso', utsa: 'texas san antonio', uab: 'alabama birmingham', vcu: 'virginia commonwealth', ucla: 'california los angeles', unc: 'north carolina' };
   function team(c, college) {
     var t = c.team || {}, rank = (c.curatedRank && c.curatedRank.current) || 99, names = [];
     // Pros go by nickname, colleges by school; a pro city or a college nickname alone is too vague.
@@ -37,6 +41,7 @@ TV.sports = (function () {
       var w = TV.words(n);
       if (w.length >= 4 && names.indexOf(w) < 0) names.push(w);
       if (/ st$/.test(w) && names.indexOf(w + 'ate') < 0) names.push(w + 'ate');
+      if (college && SCHOOLS[w] && names.indexOf(SCHOOLS[w]) < 0) names.push(SCHOOLS[w]);
     });
     return { id: String(t.id || ''), name: t.shortDisplayName || t.displayName || '', rank: rank >= 1 && rank <= 25 ? rank : 0, score: c.score || '', names: names, color: t.color || '',
       logo: small(t.logo || (t.logos && t.logos[0] && t.logos[0].href)) };
@@ -81,11 +86,11 @@ TV.sports = (function () {
       jobs.push([l, day(now)]);
       if (new Date(now).getHours() < 4) jobs.push([l, day(now - 86400000)]); // last night's late games
     });
-    TV.each(jobs, 3, function (j, next) {
+    TV.each(jobs, 6, function (j, next) {
       TV.get(ESPN + j[0][1] + '/scoreboard?dates=' + j[1] + (j[0][2] ? '&' + j[0][2] : ''), function (error, r) {
         if (!error) answered[j[0][0]] = true;
         next(((r && r.events) || []).map(function (e) { return parse(j[0], e); }));
-      });
+      }, 8000);
     }, function (lists) {
       var seen = {};
       done([].concat.apply([], lists).filter(function (g) {
@@ -99,46 +104,82 @@ TV.sports = (function () {
   }
 
   // ---- Your add-ons' live channels, and listings of single games ----
-  var lineup = null, lineupAt = 0;
-  function channels(done) {
-    if (lineup && Date.now() - lineupAt < 900000) return done(lineup);
+  var lineup = null, lineupAt = 0, lineupKey = '', pending = null, revision = 0;
+  function invalidate() {
+    revision++;
+    lineup = null; lineupAt = 0; lineupKey = '';
+    pending = null;
+    kept = []; day_ = [];
+  }
+  function channels(done, refresh) {
     TV.stremio.addons(function (error, addons) {
-      if (error) return done(lineup);
-      var jobs = [];
+      if (error) return done(null, 'Couldn’t reach Stremio');
+      var key = addons.map(function (a) { return a.transportUrl || a.base; }).join('\n'), mine = revision;
+      if (pending && pending.key === key && pending.revision === mine) { pending.waiters.push(done); return; }
+      if (!refresh && lineup && lineupKey === key && Date.now() < lineupAt) return done(lineup);
+      var task = pending = { key: key, revision: mine, waiters: [done] }, jobs = [], entries = [], reached = 0, finished = false, timer;
       addons.forEach(function (a) {
         (a.manifest.catalogs || []).forEach(function (c) {
           var extra = c.extra || [], required = extra.filter(function (x) { return x.isRequired; }).map(function (x) { return x.name; }).concat(c.extraRequired || []);
-          if (!/^(tv|live|events?|sports?)$/i.test(c.type) || /replay|highlight/i.test(c.name + ' ' + c.id)) return;
-          if (required.some(function (n) { return n !== 'genre'; })) return;
-          var genres = (extra.filter(function (x) { return x.name === 'genre'; })[0] || {}).options || [], url = a.base + '/catalog/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id);
-          if (required.indexOf('genre') < 0) jobs.push({ addon: a, type: c.type, url: url, extra: '' });
-          genres.filter(function (g) { return required.indexOf('genre') >= 0 || /sport/i.test(g); }).slice(0, 8).forEach(function (g) {
-            jobs.push({ addon: a, type: c.type, url: url, extra: 'genre=' + encodeURIComponent(g) });
-          });
+          if (!/^(tv|channels?|live|events?|sports?)$/i.test(c.type) &&
+              (/^(movie|series|anime)$/i.test(c.type) || !/sport|live tv|live events?/i.test(c.name + ' ' + c.id))) return;
+          if (!c.id || /replay|highlight/i.test(c.name + ' ' + c.id) || required.some(function (n) { return n !== 'genre'; })) return;
+          var genres = (extra.filter(function (x) { return x.name === 'genre'; })[0] || {}).options || [];
+          // Match the Mac: if the unfiltered catalog is empty, try its genres (sports first).
+          var sport = genres.filter(function (g) { return /sport|football|basketball|hockey|baseball|soccer|live/i.test(g); });
+          jobs.push({ addon: a, type: c.type, url: a.base + '/catalog/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id),
+            required: required.indexOf('genre') >= 0, skip: extra.some(function (x) { return x.name === 'skip'; }) || (c.extraSupported || []).indexOf('skip') >= 0, sports: sport.slice(0, 8), genres: sport.concat(genres.filter(function (g) { return sport.indexOf(g) < 0; })).slice(0, 8) });
         });
       });
-      TV.each(jobs, 4, function (j, next) {
-        var all = [];
+      function finish(timeout) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        var result = sort(entries), why = !reached && jobs.length ? 'Live catalogs are unavailable' : timeout ? 'Some catalogs timed out' : '';
+        if (pending === task) pending = null;
+        if (mine === revision) {
+          lineup = result; lineupKey = key;
+          lineupAt = Date.now() + (timeout || !result.count ? 30000 : 5 * 60000);
+        }
+        task.waiters.forEach(function (f) { f(mine === revision ? result : null, mine === revision ? why : 'Add-ons changed'); });
+      }
+      function pages(j, extra, next) {
+        var count = 0, seen = {};
         (function page(n) {
-          var query = [j.extra, all.length ? 'skip=' + all.length : ''].filter(Boolean).join('&');
+          if (finished) return next(count);
+          var query = [extra, count ? 'skip=' + count : ''].filter(Boolean).join('&');
           TV.get(j.url + (query ? '/' + query : '') + '.json', function (e, r) {
-            var metas = (r && r.metas) || [];
-            all = all.concat(metas);
-            if (metas.length >= 50 && n < 10) page(n + 1); else next(all.map(function (m) { return { id: m.id, type: m.type || j.type, name: m.name || '', addon: j.addon.name }; }));
-          });
+            if (finished) return next(count);
+            var metas = r && Array.isArray(r.metas) ? r.metas : [], fresh = 0;
+            if (!e && r && Array.isArray(r.metas)) reached++;
+            metas.forEach(function (m) {
+              if (!m.id || !m.name || seen[m.id]) return;
+              seen[m.id] = true; fresh++;
+              entries.push({ id: m.id, type: m.type || j.type, catalogType: j.type, name: m.name, addon: j.addon.name, base: j.addon.base });
+            });
+            count += metas.length;
+            if (fresh && (j.skip || metas.length >= 50) && n < 10) page(n + 1); else next(count);
+          }, 6500);
         })(1);
-      }, function (lists) {
-        lineup = sort([].concat.apply([], lists));
-        lineupAt = lineup.count ? Date.now() : 0; // none yet: look again next time
-        done(lineup);
-      });
-    });
+      }
+      function catalog(j, next) {
+        function genres(list) {
+          TV.each(list, 4, function (genre, complete) { pages(j, 'genre=' + encodeURIComponent(genre), complete); }, function () { next(); });
+        }
+        if (j.required) return genres(j.genres);
+        pages(j, '', function (count) { genres(count ? j.sports : j.genres); });
+      }
+      // Bounded discovery and partial results: a single slow catalog cannot hold up the page.
+      timer = setTimeout(function () { finish(true); }, 14000);
+      TV.each(jobs, 8, catalog, function () { finish(false); });
+    }, !!refresh);
   }
   function sort(list) {
-    var out = { networks: {}, stations: {}, events: [], count: 0 }, seen = {};
+    var out = { networks: Object.create(null), stations: Object.create(null), events: [], count: 0 }, seen = Object.create(null);
     list.forEach(function (c) {
-      if (!c.id || !c.name || seen[c.id] || /\u23ea|\breplay\b|\bhighlights?\b|\bcondensed\b|\brecap\b/i.test(c.name)) return;
-      seen[c.id] = true;
+      var identity = [c.base || c.addon || '', c.type, c.id].join('|');
+      if (!c.id || !c.name || seen[identity] || /\u23ea|\breplay\b|\bhighlights?\b|\bcondensed\b|\brecap\b/i.test(c.name)) return;
+      seen[identity] = true;
       out.count++;
       if (/[a-z0-9]{2,}.*\s(vs\.?|v|@|at)\s.*[a-z0-9]{2,}/i.test(c.name)) { out.events.push(c); return; }
       var k = network(c.name), local = /^(abc|cbs|nbc|fox)\s*\d+\b/i.exec(c.name.trim());
@@ -153,7 +194,7 @@ TV.sports = (function () {
     var re = /\s(?:vs\.?|v|@|at)\s/gi, m, women = /^(Women|WNBA)/.test(g.league);
     function ends(side, t) { return t.names.some(function (n) { return side === n || side.slice(-n.length - 1) === ' ' + n; }); }
     function starts(side, t) {
-      return t.names.some(function (n) { return side === n || (side.indexOf(n + ' ') === 0 && /^ (w|women|womens|m|men|mens|fc|sc|ncaa[bfw]?|nfl|nba|nhl|mlb|wnba)$/.test(side.slice(n.length))); });
+      return t.names.some(function (n) { return side === n || (side.indexOf(n + ' ') === 0 && /^ (w|women|womens|m|men|mens|fc|sc|ncaa[bfw]?|nfl|nba|nhl|mlb|wnba|live|[0-9]{1,2} [0-9]{2} [ap]m(?: et)?)$/.test(side.slice(n.length))); });
     }
     while ((m = re.exec(listing))) {
       var left = TV.words(listing.slice(0, m.index)), right = TV.words(listing.slice(m.index + m[0].length).split(/\s[-|–—]\s/)[0]);
@@ -174,48 +215,42 @@ TV.sports = (function () {
     g.networks.forEach(function (n) { add(lineup.networks[network(n)]); });
     g.networks.forEach(function (n) {
       var k = network(n), alone = !all.some(function (o) {
-        return o !== g && Math.abs(o.start - g.start) < 4 * 3600000 && o.networks.some(function (x) { return network(x) === k; });
+        return o.id !== g.id && Math.abs(o.start - g.start) < 4 * 3600000 && o.networks.some(function (x) { return network(x) === k; });
       });
       if (alone) add(lineup.stations[k]);
     });
     return found.slice(0, 6);
   }
 
-  var kept = [], day_ = []; // every game last seen, so a refresh can ask only for the leagues playing now
-  function load(quick, done) {
-    var only = null;
+  var kept = [], day_ = [];
+  // Scores and channel discovery run in parallel. Scores can render immediately;
+  // the same cards gain their watchable sources as catalogs finish.
+  function collect(previous, quick, fullDay, save, done) {
+    var only = null, scored = false, lined = false, list = [], line = null, channelError = '', scoreError = false;
     if (quick) {
-      only = kept.filter(function (g) { return g.live || g.start < Date.now() + 300000; }).map(function (g) { return g.league; });
+      only = previous.filter(function (g) { return g.live || g.start < Date.now() + 300000; }).map(function (g) { return g.league; });
       if (!only.length) return done(null);
     }
-    channels(function (lineup) {
-      if (!lineup) return done(null);
-      if (!lineup.count) return done([]);
-      games(only, function (list, answered) {
-        // A league that didn't answer keeps its games as they were.
-        list = list.concat(kept.filter(function (g) { return !answered[g.league]; }));
-        kept = list;
-        list.forEach(function (g) { g.channels = find(lineup, g, list); });
-        done(order(list.filter(function (g) { return g.channels.length; })).slice(0, 15));
+    function emit() {
+      if (!scored) return;
+      var cards = list.map(function (g) {
+        return Object.assign({}, g, { channels: line ? find(line, g, list) : [], sourcePending: !lined });
       });
-    });
-  }
-
-  // For the Sports page: every game on now or later today, with the channels that have it (if any).
-  // `quick` asks only for the leagues playing now. done(null) when there's nothing new.
-  function today(quick, done) {
-    var only = null;
-    if (quick) {
-      only = day_.filter(function (g) { return g.live || g.start < Date.now() + 300000; }).map(function (g) { return g.league; });
-      if (!only.length) return done(null);
+      if (lined) save(cards);
+      done(order(fullDay ? cards : cards.filter(function (g) { return g.live || g.channels.length; })).slice(0, fullDay ? cards.length : 15),
+        { pending: !lined, scoreError: scoreError, channelError: channelError });
     }
-    channels(function (lineup) {
-      games(only, function (list, answered) {
-        day_ = list = list.concat(day_.filter(function (g) { return !answered[g.league]; }));
-        list.forEach(function (g) { g.channels = lineup ? find(lineup, g, list) : []; });
-        done(order(list));
-      }, true);
-    });
+    games(only, function (fresh, answered) {
+      scoreError = !Object.keys(answered).length;
+      list = fresh.concat(previous.filter(function (g) { return !answered[g.league]; }));
+      scored = true; emit();
+    }, fullDay);
+    channels(function (result, error) { line = result; channelError = error; lined = true; emit(); });
+  }
+  function load(quick, done) { collect(kept, quick, false, function (list) { kept = list; }, done); }
+  function today(quick, done) { collect(day_, quick, true, function (list) { day_ = list; }, done); }
+  function refreshGame(game, done) {
+    games([game.league], function (list) { done(list.filter(function (g) { return g.id === game.id; })[0] || null); }, true);
   }
 
   function league(label) { return LEAGUES.filter(function (l) { return l[0].replace('’', '\'') === label.replace('’', '\''); })[0]; }
@@ -258,51 +293,61 @@ TV.sports = (function () {
     });
   }
 
-  // Every link for a game's channels, in channel order.
+  // Resolve each catalog listing against the add-on that supplied it. Other
+  // providers can reuse the same IDs, but must not receive unrelated event IDs.
   function links(g, done) {
-    TV.stremio.addons(function (error, addons) {
-      if (error) return done([]);
-      var found = g.channels.map(function () { return []; }), over = false, soon, result = null;
-      function finish() {
-        if (over) return;
-        over = true;
-        clearTimeout(soon);
-        check([].concat.apply([], found), function (list) { result = list; done(list); });
-      }
-      // Links that came in after that join the end of the list.
-      function late() {
-        if (!over) return finish();
-        if (!result) return setTimeout(late, 500);
-        var have = {};
-        result.forEach(function (o) { have[o.url] = true; });
-        check([].concat.apply([], found).filter(function (o) { return !have[o.url]; }), function (more) {
-          more.forEach(function (o) { if (o.up !== false) result.push(o); });
-          TV.log('late channels', more.length);
+    function lookup(matches) {
+      if (!matches.length) return done([], 'No matching live source was found in your installed add-ons.');
+      TV.stremio.addons(function (error, addons) {
+        if (error) return done([], 'Couldn’t reach your Stremio add-ons.');
+        var jobs = [], found = [], finished = false, timer;
+        matches.forEach(function (c) {
+          var own = addons.filter(function (a) { return c.base && a.base === c.base; });
+          var providers = own.length ? own : addons.filter(function (a) { return TV.stremio.serves(a.manifest, 'stream', c.type, c.id); });
+          providers.forEach(function (a) { jobs.push({ addon: a, channel: c }); });
         });
-      }
-      TV.each(g.channels, 4, function (c, next) {
-        TV.each(addons.filter(function (a) { return TV.stremio.serves(a.manifest, 'stream', c.type, c.id); }), 4, function (a, next2) {
-          TV.get(a.base + '/stream/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id) + '.json', function (e, r) {
-            var links = ((r && r.streams) || []).filter(function (s) { return /^https?:/.test(s.url); }).map(function (s) {
-              return { url: location.protocol === 'https:' ? s.url.replace(/^http:/, 'https:') : s.url, channel: c.name, height: TV.streams.read(s, a).height, addon: TV.streams.clean(a.name),
-                about: [s.name, s.title, s.description].filter(Boolean).join('\n'), web: WEB.test(s.url) || !TV.streams.playable({ url: s.url }) };
-            });
-            links = links.filter(function (o) { return !o.web; }).concat(webLinks(links));
-            found[g.channels.indexOf(c)] = found[g.channels.indexOf(c)].concat(links);
-            if (links.length && !soon) soon = setTimeout(finish, 1500); // don't wait long for the rest
-            next2();
-          }, 12000);
-        }, function () { next(); });
-      }, late);
-    });
+        function finish() {
+          if (finished) return;
+          finished = true; clearTimeout(timer);
+          check(found, function (list) { done(list, list.length ? '' : 'Your add-ons did not return any browser-playable live links.'); });
+        }
+        function read(job, next) {
+          var c = job.channel, a = job.addon, types = [c.type];
+          if (c.catalogType && c.catalogType !== c.type) types.push(c.catalogType);
+          (function typeAt(i) {
+            if (finished || i >= types.length) return next();
+            TV.get(a.base + '/stream/' + encodeURIComponent(types[i]) + '/' + encodeURIComponent(c.id) + '.json', function (e, r) {
+              if (finished) return next();
+              var options = ((r && r.streams) || []).filter(function (s) { return /^https?:\/\//i.test(s.url || ''); }).map(function (s) {
+                var read = TV.streams.read(s, a);
+                return { url: read.url, channel: c.name, height: read.height, addon: TV.streams.clean(a.name),
+                  about: [s.name, s.title, s.description].filter(Boolean).join('\n'), web: WEB.test(s.url) || WEB.test(a.base),
+                  needsHeaders: read.needsHeaders };
+              });
+              if (!options.length && i + 1 < types.length) return typeAt(i + 1);
+              found = found.concat(options.filter(function (o) { return !o.web; }), webLinks(options));
+              next();
+            }, 6500);
+          })(0);
+        }
+        timer = setTimeout(finish, 10500);
+        TV.each(jobs, 6, read, finish);
+      });
+    }
+    if (g.channels && g.channels.length && !g.sourcePending) return lookup(g.channels);
+    // New accounts and a tap before discovery finishes can still tune in.
+    channels(function (line, error) {
+      if (!line) return done([], error || 'Couldn’t load your live add-ons.');
+      var all = day_.length ? day_ : kept;
+      lookup(find(line, g, all));
+    }, true);
   }
-  // The web engine shows H.264 only, and one add-on can list a hundred links for a game: the
-  // best few, English and American first.
+  // One add-on may list hundreds of sources: prefer browser-friendly H.264, English and US feeds.
   function webLinks(links) {
-    return links.filter(function (o) { return o.web && !/hevc|h\.?265|\b4k\b|2160|av1/i.test(o.about); }).map(function (o, i) {
+    return links.filter(function (o) { return o.web; }).map(function (o, i) {
       var mbps = parseFloat((/~\s*([\d.]+)\s*Mbps/i.exec(o.about) || [])[1]) || 0, line = (/\ud83d\udcfa\s*([^\n]+)/.exec(o.about) || [])[1];
       o.rank = (/h\.?264|\bavc\b/i.test(o.about) ? 100 : 0) + (o.height === 1080 ? 30 : o.height === 720 ? 25 : 0) + (/\bUS\b/.test(o.about) ? 25 : 0) +
-        (/english/i.test(o.about) ? 40 : /\[[A-Z]{2} \u2022/.test(o.about) ? -60 : 0) - (mbps > 9 ? 25 : 0) - i * 0.01;
+        (/english/i.test(o.about) ? 40 : /\[[A-Z]{2} \u2022/.test(o.about) ? -60 : 0) - (mbps > 9 ? 25 : 0) - (/hevc|h\.?265|\b4k\b|2160|av1/i.test(o.about) ? 120 : 0) - i * 0.01;
       if (line) o.channel = TV.streams.clean(line.replace(/\[.*$/, '')).replace(/\s*\u00b7\s*$/, '');
       return o;
     }).sort(function (a, b) { return b.rank - a.rank; }).slice(0, 8);
@@ -318,7 +363,7 @@ TV.sports = (function () {
       if (over) return;
       over = true;
       clearTimeout(soon);
-      links.forEach(function (o, i) { o.order = (o.up === false ? 1000 : o.up ? 0 : 500) - (good.indexOf(server(o)) >= 0 ? 400 : 0) + (o.web ? 200 : 0) + i; });
+      links.forEach(function (o, i) { o.order = (o.up === false ? 1000 : o.up ? 0 : 500) - (good.indexOf(server(o)) >= 0 ? 400 : 0) + (o.web ? 200 : 0) + (o.needsHeaders ? 250 : 0) + i; });
       done(links.sort(function (a, b) { return a.order - b.order; }));
     }
     links.forEach(function (o) {
@@ -337,5 +382,5 @@ TV.sports = (function () {
     if (yes) good.push(server(option));
     TV.store.set('goodChannels', good.slice(-40));
   }
-  return { load: load, today: today, teamPage: teamPage, scheduled: scheduled, league: league, small: small, links: links, check: check, webLinks: webLinks, worked: worked, network: network, sort: sort, isGame: isGame, find: find, parse: parse, leagues: LEAGUES };
+  return { load: load, today: today, channels: channels, invalidate: invalidate, refreshGame: refreshGame, teamPage: teamPage, scheduled: scheduled, league: league, small: small, links: links, check: check, webLinks: webLinks, worked: worked, network: network, sort: sort, isGame: isGame, find: find, parse: parse, leagues: LEAGUES };
 })();

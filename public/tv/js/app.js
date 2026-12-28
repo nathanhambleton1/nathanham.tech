@@ -100,10 +100,21 @@ function card(c) {
 }
 const shade = color => /^[0-9a-f]{6}$/i.test(color || '') ? `color-mix(in srgb, #${color} 72%, #0b0d11)` : '#252b35';
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function sportsGhosts(s, count = 4) {
+  s.el.hidden = false;
+  s.el.setAttribute('aria-busy', 'true');
+  s.strip.replaceChildren(...Array.from({ length: count }, () => h('div.card.wide.game-ghost', { 'aria-hidden': 'true' },
+    h('div.art', null, h('div.game-ghost-team', null, h('i')), h('div.game-ghost-team', null, h('i')), h('span.game-ghost-score')),
+    h('span.game-ghost-title'), h('span.game-ghost-detail'))));
+}
+function sportsFill(s, cards) {
+  s.el.setAttribute('aria-busy', 'false');
+  s.fill(cards);
+}
 function gameCard(g) {
   const side = t => h('div.team', { style: `background:${shade(t.color)}` }, t.logo ? h('img', { src: t.logo, alt: '', loading: 'lazy' }) : h('span', null, t.name));
   const named = t => (t.rank ? '#' + t.rank + ' ' : '') + t.name;
-  const channel = g.networks[0] || (g.channels[0] && TV.streams.clean(g.channels[0].name)) || 'No channel listed';
+  const channel = g.sourcePending ? 'Checking sources…' : g.channels.length ? (g.networks[0] || TV.streams.clean(g.channels[0].name)) : (g.networks[0] ? g.networks[0] + ' · No source found' : 'No source found');
   return h('button.card.wide.game', { type: 'button', onclick: () => watchGame(g) },
     h('div.art', null, side(g.away), side(g.home),
       h('span.score', null, g.live ? `${g.away.score}  –  ${g.home.score}` : clock(g.start)),
@@ -119,9 +130,8 @@ function play(want, options) {
 }
 function watchGame(g) {
   if (!g.live && g.start > Date.now() + 600000) return toast(`Starts at ${clock(g.start)}${g.networks[0] ? ' on ' + g.networks[0] : ''}.`);
-  if (!g.channels.length) return toast(g.networks[0] ? `This one’s on ${g.networks[0]}, which your add-ons don’t have.` : 'None of your channels have this game.');
-  play({ live: true, type: 'tv', id: g.id, videoId: g.id, name: `${g.away.name} vs ${g.home.name}`, episodeName: g.league }, {
-    find: done => TV.sports.links(g, links => done(links, 'None of your add-ons have a link for this game right now.')) });
+  play({ live: true, type: 'tv', id: g.id, videoId: g.id, name: `${g.away.name} vs ${g.home.name}`, episodeName: g.league, game: g }, {
+    find: done => TV.sports.links(g, (links, why) => done(links, why || 'None of your add-ons have a link for this game right now.')) });
 }
 
 // ---- Home ----
@@ -133,6 +143,7 @@ function makeHome() {
   sports.el.querySelector('h2').append(h('i.dot'));
   sports.el.querySelector('.shelf-head').append(h('a.more', { href: '#/sports' }, 'All Games'));
   watching.ghosts(true);
+  sportsGhosts(sports);
   let drawn = '', failed = 0;
   function refresh() {
     S.sendUnsaved(async () => {
@@ -156,7 +167,7 @@ function makeHome() {
     if (error || setUp(list)) return;
     hello.replaceChildren(noAddons());
   });
-  const games = watchScores((quick, done) => TV.sports.load(quick, done), list => sports.fill(list.map(gameCard)));
+  const games = watchScores((quick, done) => TV.sports.load(quick, done), (list, status = {}) => { if (status.pending && !list.length) sportsGhosts(sports); else sportsFill(sports, list.map(gameCard)); });
   TV.favorites.sync();
   TV.prefs.pull();
   return { el, keep: true, show() { refresh(); games.start(); }, leave: games.stop };
@@ -171,7 +182,7 @@ function watchScores(load, show) {
     if (busy || document.hidden) return;
     const full = Date.now() - fullAt > 600000;
     busy = true;
-    load(!full, list => { busy = false; if (list && full) fullAt = Date.now(); if (list) show(list); });
+    load(!full, (list, status = {}) => { if (!status.pending) { busy = false; if (list && full && !status.scoreError && !status.channelError) fullAt = Date.now(); } if (on && list) show(list, status); });
   }
   return { start() { on = true; tick(); }, stop() { on = false; clearTimeout(timer); } };
 }
@@ -326,12 +337,13 @@ function title(type, id) {
 function sportsPage() {
   const live = shelf('Watch Live', '.sports'), scores = shelf('More Live Scores', '.sports'), later = h('div'), note = h('p.dim.note');
   const el = h('div.page', null, h('h1', null, 'Sports'), note, live.el, scores.el, later);
-  live.ghosts(true);
-  const games = watchScores((quick, done) => TV.sports.today(quick, done), list => {
+  sportsGhosts(live);
+  const games = watchScores((quick, done) => TV.sports.today(quick, done), (list, status = {}) => {
     const now = list.filter(g => g.live), can = now.filter(g => g.channels.length);
-    live.fill(can.map(gameCard));
+    if (status.pending && !can.length) sportsGhosts(live, Math.min(4, now.length || 4));
+    else sportsFill(live, can.map(gameCard));
     scores.fill(now.filter(g => !g.channels.length).map(gameCard));
-    note.textContent = can.length ? '' : now.length ? 'None of the live games are on your channels.' : list.length ? 'No games live right now.' : 'No games left today.';
+    note.textContent = status.pending ? 'Checking your add-ons for live sources…' : status.scoreError ? 'Couldn’t refresh scores. Try again shortly.' : status.channelError ? 'Couldn’t reach all live add-on catalogs. You can still select a game to retry.' : can.length ? '' : now.length ? 'No matching sources yet. Select a live game to check again.' : list.length ? 'No games live right now.' : 'No games left today.';
     later.replaceChildren(...TV.sports.leagues.map(l => {
       const s = shelf(l[0] + '  ·  Later Today', '.sports');
       s.fill(list.filter(g => !g.live && g.league === l[0]).slice(0, 40).map(gameCard));
@@ -376,23 +388,69 @@ function search(query) {
 
 // ---- Find Something to Watch ----
 function finder() {
-  const F = TV.finder, answers = { kind: 'movie', genre: null, era: 'any', taste: 'popular' }, el = h('div.page.finder'), out = h('div'), choices = h('div.choices');
-  let pool = [], shown = {}, asked = 0, note = '';
-  const chips = (name, list) => h('div.chips', null, list.map(([value, words]) => h('button.chip' + (answers[name] === value ? '.on' : ''), { type: 'button', onclick: () => { answers[name] = value; style(); find(); } }, words)));
-  const style = () => choices.replaceChildren(chips('kind', F.KINDS), chips('taste', F.TASTES), chips('era', F.ERAS), chips('genre', [[null, 'All genres'], ...F.GENRES.map(g => [g, g])]));
+  const F = TV.finder, answers = { kind: 'movie', genre: null, era: 'any', taste: 'popular' };
+  const el = h('div.page.finder'), out = h('div.finder-results'), choices = h('div.finder-filters');
+  let pool = [], shown = {}, asked = 0, note = '', loading = false;
+  const genreIcons = { Action: 'bolt', 'Sci-Fi': 'sparkles', Romance: 'heart', Crime: 'search', Sport: 'bolt', Mystery: 'search', History: 'calendar' };
+  const change = (key, value) => { if (answers[key] === value) return; answers[key] = value; style(); find(); };
+  function menu(key, entries, symbol, label, defaultValue) {
+    const select = h('select', { 'aria-label': label, onchange: e => change(key, e.target.value) },
+      entries.map(([value, words]) => h('option', { value, selected: answers[key] === value }, words)));
+    return h('label.finder-menu' + (answers[key] !== defaultValue ? '.on' : ''), null,
+      icon(symbol), select, icon('down'));
+  }
+  function style() {
+    choices.replaceChildren(
+      h('div.finder-segment', { role: 'group', 'aria-label': 'What to watch' },
+        F.KINDS.map(([value, words]) => h('button' + (answers.kind === value ? '.on' : ''), { type: 'button', 'aria-pressed': String(answers.kind === value), onclick: () => change('kind', value) }, words))),
+      h('div.finder-menus', null, menu('era', F.ERAS, 'calendar', 'Release date', 'any'), menu('taste', F.TASTES, 'sparkles', 'Taste', 'popular')),
+      h('div.finder-genres', { role: 'group', 'aria-label': 'Genres' }, [[null, 'All genres'], ...F.GENRES.map(g => [g, g])].map(([value, words]) =>
+        h('button.chip' + (answers.genre === value ? '.on' : ''), { type: 'button', 'aria-pressed': String(answers.genre === value), onclick: () => change('genre', value) }, icon(genreIcons[value] || (value ? 'play' : 'versions')), words))));
+  }
+  const shuffle = button('shuffle', 'Shuffle', () => { if (!loading && pool.length) draw(); }, '.main.finder-shuffle');
+  const href = p => '#/title/' + enc(p.type) + '/' + enc(p.id);
+  function moreCard(p) {
+    const art = picture([p.poster, S.poster(p.poster)], p.name);
+    if (p.rating) art.append(h('span.finder-rating', null, h('span', null, '★'), p.rating.toFixed(1)));
+    return h('a.finder-pick', { href: href(p), 'aria-label': p.name }, art, h('b', null, p.name), h('small', null, p.years || (p.type === 'series' ? 'Series' : 'Movie')));
+  }
   function draw() {
     const [first, ...rest] = F.draw(pool, shown, 13);
-    if (!first) return out.replaceChildren(message('sparkles', 'Nothing matched', note || 'Try another genre or time.'));
-    out.replaceChildren(note && h('p.dim', null, note),
-      h('div.pick-hero', { style: `background-image:url("${S.background(first.id, true)}")` }, h('div', null, h('small', null, 'TONIGHT’S PICK'), h('h2', null, first.name), h('p.facts', null, F.facts(first)), h('p.plot', null, first.description),
-        h('div.buttons', null, h('a.pill.main', { href: `#/title/${first.type}/${first.id}` }, icon('play'), h('span', null, 'Watch this')), button('cycle', 'Not this one', draw)))),
-      h('div.grid', null, rest.map(p => card({ id: p.id, type: p.type, name: p.name, image: S.poster(p.poster), rating: p.rating, detail: p.years, named: true }))));
+    shuffle.disabled = !first;
+    if (!first) {
+      backdrop(null);
+      return out.replaceChildren(message('sparkles', 'Nothing matched', note || 'Try another genre or time.'));
+    }
+    const background = web(first.background) || S.background(first.id, true);
+    backdrop(background || first.poster);
+    const title = h('h2.finder-title', null, first.name);
+    let mark = null;
+    if (web(first.logo)) {
+      const logo = h('img.finder-logo', { src: first.logo, alt: first.name, hidden: true, onerror: () => { logo.remove(); title.hidden = false; }, onload: () => { title.hidden = true; logo.hidden = false; } });
+      title.hidden = false;
+      mark = h('div.finder-mark', null, title, logo);
+    }
+    const facts = [first.years, first.type === 'series' ? 'Series' : TV.length(first.minutes), first.genres[0]].filter(Boolean);
+    const hero = h('article.finder-hero', null,
+      h('a.finder-art', { href: href(first), 'aria-label': 'Open ' + first.name }, picture([background, first.poster], '', false)),
+      h('div.finder-shade'),
+      h('div.finder-copy', null, h('span.finder-kicker', null, 'TONIGHT’S PICK'), mark || title,
+        h('div.finder-facts', null, first.rating > 0 && h('span.finder-stars', null, '★ ', h('b', null, first.rating.toFixed(1))), facts.map(f => h('span', null, f))),
+        first.description && h('p.finder-description', null, first.description),
+        h('div.buttons.finder-actions', null, h('a.pill.main', { href: href(first) }, icon('play'), h('span', null, 'Watch this')), button('cycle', 'Not this one', draw))));
+    out.replaceChildren(...[note && h('p.finder-note.dim', null, icon('alert'), note), hero,
+      rest.length && h('h2.finder-more', null, 'More picks'), rest.length && h('div.finder-grid', null, rest.map(moreCard))].filter(Boolean));
   }
   function find() {
     const mine = ++asked;
-    out.replaceChildren(h('p.dim', null, spinner(), 'Looking for ideas'));
+    loading = true;
+    shuffle.disabled = true;
+    backdrop(null);
+    out.replaceChildren(h('div.finder-hero.finder-skeleton', { 'aria-label': 'Loading picks' }),
+      h('div.finder-grid', null, Array.from({ length: 6 }, () => h('div.finder-skeleton.finder-poster'))));
     F.load({ ...answers }, S.watching(), (error, r) => {
       if (mine !== asked) return;
+      loading = false;
       shown = {};
       pool = error ? [] : r.pool;
       note = error ? 'Can’t reach Stremio. Check your connection.' : r.note;
@@ -400,9 +458,8 @@ function finder() {
     });
   }
   style();
-  el.append(h('div.finder-head', null, h('h1', null, 'Find Something'), button('shuffle', 'Shuffle', () => pool.length ? draw() : find(), '.main')), choices, out);
+  el.append(h('h1', null, 'Find Something'), choices, out, h('div.finder-shuffle-dock', null, shuffle));
   find();
-  backdrop(null);
   return { el, leave() { asked++; } };
 }
 

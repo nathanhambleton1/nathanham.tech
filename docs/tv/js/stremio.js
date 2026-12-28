@@ -182,7 +182,7 @@ TV.stremio = (function () {
       if (!list) return finish(null);
       TV.post(API + 'addonCollectionSet', { authKey: account, addons: list }, function (error, r) {
         var ok = !error && r && r.result && r.result.success;
-        if (ok && key() === account) addonList = null;
+        if (ok && key() === account) { addonList = null; if (TV.sports) TV.sports.invalidate(); }
         finish(ok ? null : 'Stremio didn’t save it');
       });
     });
@@ -355,10 +355,11 @@ TV.stremio = (function () {
     linked: function (code, done) {
       TV.get(LINK + 'read?type=Read&code=' + encodeURIComponent(code), function (error, r) { done((r && r.result && r.result.authKey) || null); });
     },
-    signIn: function (k) { TV.store.set('authKey', k); addonList = null; },
+    signIn: function (k) { TV.store.set('authKey', k); addonList = null; if (TV.sports) TV.sports.invalidate(); },
     signOut: function () {
       ['authKey', 'unsaved', 'prefs', 'favorites'].forEach(TV.store.remove);
       addonList = null;
+      if (TV.sports) TV.sports.invalidate();
       watching = [];
     }
   };
