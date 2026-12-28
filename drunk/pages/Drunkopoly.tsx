@@ -16,6 +16,7 @@ import TradeTimerControl from "../components/TradeTimerControl";
 import TradeLockOverlay from "../components/TradeLockOverlay";
 import JailLockOverlay from "../components/JailLockOverlay";
 import ActivityLog from "../components/ActivityLog";
+import { createRefresher, STALLED_MS, watchGame } from "../lib/liveUpdates";
 import RestoringGame from "../components/RestoringGame";
 import { PLAYER_SELECT, withLiveAvatars } from "../lib/playerAvatars";
 import PlayerAvatar from "../components/PlayerAvatar";
@@ -551,23 +552,24 @@ const Drunkopoly = () => {
   // Get players for a game
   const fetchPlayers = async (code: string) => {
     try {
-      // First get the game by code
-      const { data: games, error: gErr } = await supabase
-        .from('games')
-        .select('id')
-        .eq('code', code)
-        .limit(1);
-      
-      if (gErr) throw gErr;
-      if (!games || games.length === 0) throw new Error('Game not found');
-      
-      const game = games[0];
-      
+      let gameId = game?.code === code ? game.id : null;
+      if (!gameId) {
+        const { data: games, error: gErr } = await supabase
+          .from('games')
+          .select('id')
+          .eq('code', code)
+          .limit(1);
+
+        if (gErr) throw gErr;
+        if (!games || games.length === 0) throw new Error('Game not found');
+        gameId = games[0].id;
+      }
+
       // Then get players for that game
       const { data: players, error: pErr } = await supabase
         .from('players')
         .select(PLAYER_SELECT)
-        .eq('game_id', game.id)
+        .eq('game_id', gameId)
         .order('created_at', { ascending: true });
       
       if (pErr) throw pErr;
@@ -2110,7 +2112,7 @@ const Drunkopoly = () => {
     if (screen === "home" && game) {
       (async () => {
         const players = await fetchPlayers(game.code);
-        setPlayersList(players);
+        if (players.length > 0) setPlayersList(players);
       })();
     }
   }, [screen, game]);
@@ -2137,10 +2139,17 @@ const Drunkopoly = () => {
           supabase.from('sip_events').select('id,sip_count').eq('game_id', game.id).eq('to_player_id', player.id).eq('status', 'pending').order('created_at', { ascending: true }),
         ]);
 
+        if (stopped) return;
+        // This player is always in the list, so an empty one is a failed request.
+        // Without this, a brief dropout shows "You were removed from the game".
+        if (players.length === 0) return;
+
         if (sipEvData.data) setPendingSipEvents(sipEvData.data);
         if (players) setPlayersList(players);
         if (gameData.data) {
-          setGame(gameData.data);
+          // Keep the same object when nothing changed, or everything that watches
+          // `game` runs again on every refresh.
+          setGame((prev: any) => (JSON.stringify(prev) === JSON.stringify(gameData.data) ? prev : gameData.data));
           const updatedPlayer = players.find((p: any) => p.id === player.id);
           if (updatedPlayer) {
             // Update player; AnimatedNumber will animate when `balance` changes
@@ -2253,26 +2262,35 @@ const Drunkopoly = () => {
       }
     };
 
+    const refresher = createRefresher(fetchState);
+
     const scheduleNext = () => {
       if (stopped) return;
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       const delay = hidden ? 5000 : 2000;
       timer = window.setTimeout(async () => {
-        await fetchState();
+        // Don't let one stalled request end the refresh loop.
+        await Promise.race([
+          refresher.now(),
+          new Promise((resolve) => window.setTimeout(resolve, STALLED_MS)),
+        ]);
         scheduleNext();
       }, delay);
     };
 
-    fetchState();
+    void refresher.now();
     scheduleNext();
+    const stopWatching = watchGame('live-game', game.id, ['games', 'players', 'sip_events'], refresher.soon);
 
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') fetchState();
+      if (document.visibilityState === 'visible') void refresher.now();
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       stopped = true;
+      refresher.stop();
+      stopWatching();
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -2346,8 +2364,8 @@ const Drunkopoly = () => {
     };
   }, [screen, game?.id, player?.id]);
 
-  // Realtime subscription: update `game` and `playersList` when rows change so everyone sees
-  // the trade lock overlay immediately when someone starts the timer.
+  // Broadcasts from other players' screens. Game, player and sip changes are
+  // handled by watchGame above.
   useEffect(() => {
     if (screen !== 'home' || !game) return;
     const gameId = game.id;
@@ -2361,71 +2379,6 @@ const Drunkopoly = () => {
           if (data.spinnerPlayerId && player && String(data.spinnerPlayerId) === String(player.id)) return;
           setSpectatorData(data);
           setSpectatorOpen(true);
-        })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, (payload: any) => {
-          if (payload && payload.new) {
-            setGame(payload.new);
-          }
-        })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: `game_id=eq.${gameId}` }, async (payload: any) => {
-          try {
-            const players = await fetchPlayers(game.code);
-            setPlayersList(players);
-            const updatedPlayer = players.find((p: any) => p.id === player?.id);
-            if (updatedPlayer) {
-              // Detect balance changes caused by another player paying us
-              const prevBal = prevBalanceRef.current ?? (player?.balance ?? 0);
-              const newBal = Number(updatedPlayer.balance ?? 0);
-              if (newBal > prevBal) {
-                if (directAnimationFiredRef.current) {
-                  // A direct collect action already fired the animation — consume the flag
-                  directAnimationFiredRef.current = false;
-                } else {
-                  // Money arrived from another player — look up who paid us so we can show their avatar
-                  let payerEntities: OrbitalEntity[] | undefined;
-                  try {
-                    const { data: recentPayment } = await supabase
-                      .from('money_events')
-                      .select('from_player_id')
-                      .eq('game_id', gameId)
-                      .eq('to_player_id', player!.id)
-                      .not('from_player_id', 'is', null)
-                      .order('created_at', { ascending: false })
-                      .limit(1)
-                      .single();
-                    if (recentPayment?.from_player_id) {
-                      const payer = players.find((p: any) => String(p.id) === String(recentPayment.from_player_id));
-                      if (payer) payerEntities = [payer];
-                    }
-                  } catch {
-                    // ignore — fall back to generic coins
-                  }
-                  txMetaKeyRef.current++;
-                  setTransactionMeta({ type: 'player', direction: 'in', entities: payerEntities, key: txMetaKeyRef.current });
-                }
-              }
-              // Don't animate decreases here — direct pay actions already handle those
-              prevBalanceRef.current = newBal;
-              setPlayer(updatedPlayer);
-            }
-          } catch (e) {
-            // ignore
-          }
-        })
-        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'players', filter: `game_id=eq.${gameId}` }, async (payload: any) => {
-          try {
-            // Refresh players list
-            const players = await fetchPlayers(game.code);
-            setPlayersList(players);
-            // If the deleted player is the current player, show notice and log out when closed
-            const oldRow = payload?.old;
-            if (oldRow && player && String(oldRow.id) === String(player.id)) {
-              setRemovedNoticeMsg('You were removed from the game.');
-              setRemovedNoticeOpen(true);
-            }
-          } catch (e) {
-            // ignore
-          }
         })
         .subscribe();
       realtimeChannelRef.current = channel;

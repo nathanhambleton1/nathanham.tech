@@ -4,11 +4,8 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import PlayerAvatar from "./PlayerAvatar";
 import { LiveDot } from "./LiveDot";
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = 'https://kcyrvubzhsphpxfsewii.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjeXJ2dWJ6aHNwaHB4ZnNld2lpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxODAwMTcsImV4cCI6MjA3ODc1NjAxN30.8psClrpif-F1DWj67u2tErnU8-4ZYjw5LvEfRK3oHkI';
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+import supabase from "../lib/drunkSupabase";
+import { createRefresher, watchGame } from "../lib/liveUpdates";
 
 type EventRow = {
   id: string;
@@ -22,6 +19,30 @@ type EventRow = {
   amount?: number | null;
   sip_count?: number | null;
   description?: string | null;
+};
+
+const RECENT_LIMIT = 110;
+// Rows can be saved slightly out of order, so each refresh re-reads a short
+// stretch before the newest entry it already has.
+const OVERLAP_MS = 15_000;
+// Entries can also change after the fact (sips cleared, players removed), so
+// reload the whole list now and then.
+const FULL_RELOAD_MS = 60_000;
+
+const newestFirst = (a: EventRow, b: EventRow) =>
+  Date.parse(b.created_at) - Date.parse(a.created_at);
+
+/** Adds new and changed rows. Returns the same list when nothing is different. */
+const mergeEvents = (prev: EventRow[], incoming: EventRow[], limit: number): EventRow[] => {
+  const byId = new Map(prev.map((e) => [e.id, e]));
+  let changed = false;
+  for (const e of incoming) {
+    const old = byId.get(e.id);
+    if (old && JSON.stringify(old) === JSON.stringify(e)) continue;
+    byId.set(e.id, e);
+    changed = true;
+  }
+  return changed ? [...byId.values()].sort(newestFirst).slice(0, limit) : prev;
 };
 
 export default function ActivityLog({
@@ -51,64 +72,52 @@ export default function ActivityLog({
     if (!gameCode) return;
     let mounted = true;
     let gameId: string | null = null;
+    let stopWatching: (() => void) | null = null;
+    let newestAt: number | null = null;
+    let fullReloadAt = 0;
 
     const fetchEvents = async () => {
-      try {
-        // First get the game ID from the code
+      if (!gameId) {
         const { data: games, error: gErr } = await supabase
           .from('games')
           .select('id')
           .eq('code', gameCode)
           .limit(1);
-
-        if (gErr || !games || games.length === 0) return;
-
-        gameId = games[0].id;
-
-        // Build query for events. If expanded, fetch full history; otherwise fetch a limited recent window.
-        let q: any = supabase.from('game_events').select('*').eq('game_id', gameId).order('created_at', { ascending: false });
-        if (!expanded) q = q.limit(110);
-
-        const { data: eventsData, error: eErr } = await q;
-
-        if (!mounted) return;
-
-        if (!eErr && eventsData) {
-          setEvents(eventsData);
-        }
-      } catch (e) {
-        console.warn("Failed to fetch events", e);
+        if (!mounted || gErr || !games || games.length === 0) return;
+        gameId = games[0].id as string;
+        stopWatching = watchGame('activity', gameId, ['money_events', 'sip_events'], refresher.soon);
       }
+
+      const full = newestAt === null || Date.now() >= fullReloadAt;
+      let q: any = supabase.from('game_events').select('*').eq('game_id', gameId).order('created_at', { ascending: false });
+      // If expanded, load the full history; otherwise a limited recent window.
+      if (!full) q = q.gt('created_at', new Date(newestAt! - OVERLAP_MS).toISOString());
+      else if (!expanded) q = q.limit(RECENT_LIMIT);
+
+      const { data, error } = await q;
+      if (!mounted || error || !data) return;
+
+      const rows = data as EventRow[];
+      if (full) {
+        setEvents(rows);
+        fullReloadAt = Date.now() + FULL_RELOAD_MS;
+      } else {
+        setEvents((prev) => mergeEvents(prev, rows, expanded ? Infinity : RECENT_LIMIT));
+      }
+      if (rows.length > 0) newestAt = Math.max(newestAt ?? 0, Date.parse(rows[0].created_at));
     };
 
-    fetchEvents();
+    const refresher = createRefresher(fetchEvents);
+    void refresher.now();
 
-    // Set up real-time subscription for new events
-    const subscription = supabase
-      .channel('game_events_changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'game_events',
-        },
-        (payload) => {
-          if (!mounted) return;
-
-          // Refresh events when there are changes
-          fetchEvents();
-        }
-      )
-      .subscribe();
-
-    // Also set up polling as a fallback
-    const timer = window.setInterval(fetchEvents, pollInterval);
+    // Live updates arrive through watchGame; this catches anything they miss.
+    const timer = window.setInterval(() => void refresher.now(), pollInterval);
 
     return () => {
       mounted = false;
-      try { subscription.unsubscribe(); } catch (e) {}
-      if (timer) clearInterval(timer);
+      refresher.stop();
+      stopWatching?.();
+      clearInterval(timer);
     };
   }, [gameCode, pollInterval, expanded]);
 
