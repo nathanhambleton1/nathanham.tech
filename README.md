@@ -9,6 +9,7 @@ to several small sites, all in one React app.
 | `/portfolio` | Portfolio: projects, experience and skills |
 | `/travel` | Our Travels: trips, a map and the glass collection |
 | `/drunk` | Games: Drunkopoly, blackjack, beer pong, power hour and more (source in [`drunk/`](drunk)) |
+| `/tv` | TV Home in the browser, signed in with your own Stremio account. Plain JavaScript in [`public/tv`](public/tv), no build; try it with `node scripts/tv-test.cjs` |
 | `/finance` | Finance (password-gated): paychecks, bills, savings, taxes and PTO. See [FINANCE.md](FINANCE.md) |
 
 Built with Vite, React, TypeScript, Tailwind and shadcn/ui. Data-backed pages
