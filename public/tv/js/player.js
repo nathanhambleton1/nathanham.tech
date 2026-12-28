@@ -161,7 +161,7 @@ export class Player {
     });
     let limit;
     try {
-      await Promise.race([engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live }), new Promise((ok, bad) => { limit = setTimeout(() => bad(new Error('That version was too slow')), want.live ? 20000 : 45000); })]);
+      await Promise.race([engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live }), new Promise((ok, bad) => { limit = setTimeout(() => bad(new Error('That version was too slow')), want.live ? 20000 : this.versions[this.index + 1] ? 15000 : 45000); })]);
     } catch (e) { if (!over()) { engine.close(); failed(e); } return; } finally { clearTimeout(limit); }
     if (over()) return;
     this.duration = engine.duration;

@@ -44,7 +44,7 @@ export class Engine {
   async open(url, { start = 0, language = 'en', live = false } = {}) {
     if (live || /\.m3u8(\?|$)/i.test(url)) return this.hls(url, start);
     let readable = true;
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 6000);
     try {
       const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal });
       r.body && r.body.cancel().catch(() => {});

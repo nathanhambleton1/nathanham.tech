@@ -402,7 +402,7 @@ function settings() {
 
 // ---- The bar at the top, and moving between pages ----
 function drawBar() {
-  const input = h('input', { type: 'search', placeholder: innerWidth < 640 ? 'Search' : 'Movies and shows', 'aria-label': 'Search', enterkeyhint: 'search' });
+  const input = h('input', { type: 'search', placeholder: 'Movies and shows', 'aria-label': 'Search', enterkeyhint: 'search' });
   let timer;
   const run = () => {
     clearTimeout(timer);
@@ -411,10 +411,25 @@ function drawBar() {
     if (location.hash.startsWith('#/search')) location.replace(to); else location.hash = to; // Back leaves the search, not each letter
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 500); });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') { run(); input.blur(); } });
-  const link = (to, name, label) => h('a.round', { href: '#/' + to, 'data-to': to, title: label, 'aria-label': label }, icon(name));
-  bar.replaceChildren(h('div.island', null, h('a.brand', { href: '#/' }, h('img', { src: 'icon.png', alt: '' }), h('span', null, 'TV Home')), h('label.field', null, icon('search'), input),
-    h('nav', null, link('find', 'sparkles', 'Find Something to Watch'), link('favorites', 'heart', 'Favorites'), link('settings', 'settings', 'Settings'))));
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { run(); input.blur(); }
+    if (e.key === 'Escape') { bar.search(false); find.focus(); }
+  });
+  const link = (to, name, label) => h('a.tool', { href: '#/' + to, 'data-to': to, title: label, 'aria-label': label }, icon(name));
+  // Search opens out of the bottom of the island.
+  const find = h('button.tool', { type: 'button', title: 'Search', 'aria-label': 'Search', 'aria-expanded': 'false', onclick: () => bar.search(!bar.classList.contains('open'), true) }, icon('search'));
+  const drop = h('div.drop', { inert: true }, h('div', null, h('label.field', null, icon('search'), input)));
+  bar.search = (open, type) => {
+    bar.classList.toggle('open', open);
+    drop.inert = !open;
+    find.replaceChildren(icon(open ? 'close' : 'search'));
+    find.title = open ? 'Close search' : 'Search';
+    find.setAttribute('aria-label', find.title);
+    find.setAttribute('aria-expanded', open);
+    if (open && type) input.focus({ preventScroll: true }); else if (!open) input.blur();
+  };
+  bar.replaceChildren(h('div.island', null, h('div.row', null, h('a.brand', { href: '#/' }, h('img', { src: 'icon.png', alt: '' }), h('span', null, 'TV Home')),
+    h('nav', null, find, link('find', 'sparkles', 'Find Something to Watch'), link('favorites', 'heart', 'Favorites'), link('settings', 'settings', 'Settings'))), drop));
   bar.input = input;
 }
 function route() {
@@ -422,8 +437,8 @@ function route() {
   if (player) player.close();
   const [name, a = '', b = ''] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
   document.title = 'TV Home';
-  if (name !== 'search' && bar.input) bar.input.value = '';
-  if (name === 'search' && bar.input && document.activeElement !== bar.input) bar.input.value = a;
+  if (name !== 'search') bar.input.value = ''; else if (document.activeElement !== bar.input) bar.input.value = a;
+  bar.search(name === 'search');
   bar.querySelectorAll('nav a').forEach(l => l.classList.toggle('on', l.dataset.to === name));
   show(name === 'title' && /^(movie|series)$/.test(a) && b ? title(a, b) : name === 'sports' ? sportsPage() : name === 'favorites' ? favorites() : name === 'find' ? finder() :
     name === 'search' ? search(a) : name === 'settings' ? settings() : (home = home || makeHome()));
@@ -444,5 +459,7 @@ function start() {
 }
 addEventListener('hashchange', route);
 addEventListener('scroll', () => bar.classList.toggle('scrolled', scrollY > 24), { passive: true });
-document.addEventListener('keydown', e => { if (e.key === '/' && !player && bar.input && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); bar.input.focus(); } });
+// A press elsewhere closes an empty search.
+document.addEventListener('pointerdown', e => { if (bar.classList.contains('open') && !bar.input.value && !bar.contains(e.target)) bar.search(false); });
+document.addEventListener('keydown', e => { if (e.key === '/' && !player && bar.input && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); bar.search(true, true); } });
 start();
