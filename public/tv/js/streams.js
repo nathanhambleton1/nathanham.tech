@@ -67,6 +67,7 @@ TV.streams = (function () {
     o.language = !found.length ? (multi ? 'Multi-audio' : '') : o.english ? (found.length > 1 || multi ? 'Multi-audio' : 'English + ' + found[0]) :
       found[0] + (found.length > 1 ? ' + ' + (found.length - 1) + ' more' : '');
     o.hash = (/^comet\|alldebrid\|([0-9a-f]{40})$/i.exec(hints.bingeGroup || '') || [])[1];
+    o.aac = /\baac|\byify|\byts\b/i.test(text);
     o.needsHeaders = !!(hints.proxyHeaders && hints.proxyHeaders.request);
     return o;
   }
@@ -123,6 +124,15 @@ TV.streams = (function () {
     return list.filter(function (o) { return fileKey(o) === good[1]; }).concat(list.filter(function (o) { return fileKey(o) !== good[1]; }));
   }
 
+  // AllDebrid's servers don't let a web page read their files, so their sound can't be converted:
+  // it has to be one the browser plays by itself. Safari does Dolby but no MKVs; the rest, the reverse.
+  var SAFARI = /^((?!chrome|chromium|android|crios|fxios).)*safari/i.test(navigator.userAgent) || /iPhone|iPad/.test(navigator.userAgent);
+  function unreadable(o) {
+    if (o.service !== 'AllDebrid') return 0;
+    if (SAFARI) return /\.mp4$/i.test(o.file) ? 40 : -260;
+    return o.aac ? 40 : o.audio && o.audio !== '5.1' ? -260 : /\.mp4$/i.test(o.file) ? 20 : -30;
+  }
+
   function score(o, t) {
     var s = o.height === t.height ? 100 : o.height === 2160 ? 55 : o.height === 1080 ? 70 : o.height === 720 ? 35 : o.height ? 5 : 25;
     if (o.source === 'Theater recording') s -= 1000;
@@ -146,6 +156,7 @@ TV.streams = (function () {
     s += { 'TrueHD': -300, 'DTS-HD': -30, 'DTS': -10 }[o.audio] || 0;
     if (o.needsHeaders) s -= 500; // a page can't send them
     if (o.insecure) s -= 150;
+    s += unreadable(o);
     if (o.failedBefore) s -= 300;
     if (o.refused) s -= 600;
     return s;

@@ -33,8 +33,7 @@ var ICONS = {
   pip: '<path ' + LINE + '"2" d="M10 19 H5 A2 2 0 0 1 3 17 V7 A2 2 0 0 1 5 5 H19 A2 2 0 0 1 21 7 V10"/><rect fill="currentColor" x="12.5" y="12.5" width="9" height="7" rx="1.5"/>',
   left: '<path ' + LINE + '"3" d="M15.5 4 L7.5 12 L15.5 20"/>',
   close: '<path ' + LINE + '"2.6" d="M5.5 5.5 L18.5 18.5 M18.5 5.5 L5.5 18.5"/>',
-  out: '<path ' + LINE + '"2.2" d="M13 4.5 H19.5 V11 M19.5 4.5 L10.5 13.5 M9 5.5 H6 A2 2 0 0 0 4 7.5 V18 A2 2 0 0 0 6 20 H16.5 A2 2 0 0 0 18.5 18 V15"/>',
-  ball: '<path ' + LINE + '"2" d="M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 M3 12 H21 M12 3 V21 M5.6 5.6 C9 9 9 15 5.6 18.4 M18.4 5.6 C15 9 15 15 18.4 18.4"/>'
+  out: '<path ' + LINE + '"2.2" d="M13 4.5 H19.5 V11 M19.5 4.5 L10.5 13.5 M9 5.5 H6 A2 2 0 0 0 4 7.5 V18 A2 2 0 0 0 6 20 H16.5 A2 2 0 0 0 18.5 18 V15"/>'
 };
 
 export function svg(name, text) {

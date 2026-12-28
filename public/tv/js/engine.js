@@ -127,7 +127,7 @@ export class Engine {
     const v = this.video, mine = this.run;
     const look = setInterval(() => {
       if (this.closed || mine !== this.run) return clearInterval(look);
-      if (v.paused || v.currentTime < start + 3) return;
+      if (v.paused || v.currentTime < start + 1.5) return;
       clearInterval(look);
       if (v.webkitAudioDecodedByteCount === 0 || v.mozHasAudio === false) this.on.silent();
     }, 500);

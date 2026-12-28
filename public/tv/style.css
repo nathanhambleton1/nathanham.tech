@@ -3,11 +3,17 @@
 @font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url(fonts/Inter-Medium.ttf); }
 @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(fonts/Inter-SemiBold.ttf); }
 @font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url(fonts/InterDisplay-Bold.ttf); }
-:root { --bg: #08090c; --surface: #1c2129; --text: #f2f4f7; --dim: #9aa3af; --live: #e5322d; --glass: rgba(255,255,255,.1); --edge: rgba(255,255,255,.14); --side: clamp(16px, 4vw, 56px); --ease: cubic-bezier(.2,.75,.25,1); color-scheme: dark; }
+:root { --bg: #08090c; --top: #08090c; --bar: calc(74px + env(safe-area-inset-top)); --morph: .5s cubic-bezier(.2,.8,.2,1); --surface: #1c2129; --text: #f2f4f7; --dim: #9aa3af; --live: #e5322d; --glass: rgba(255,255,255,.1); --edge: rgba(255,255,255,.14); --side: clamp(16px, 4vw, 56px); --ease: cubic-bezier(.2,.75,.25,1); color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--bg); }
-body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.45 Inter, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+/* --top is the color of the top edge, also behind a phone's clock and Dynamic Island (app.js picks
+   it from the artwork). Everything below starts in it and fades to the usual dark. */
+html:has(body.playing) { --top: #000 !important; }
+html { background: var(--top); transition: background-color .6s; }
+/* Part of the page, not fixed: when something fixed touches the top of the screen, an iPhone paints
+   the strip above in one color of its own choosing, and keeps it when the page's changes. */
+body::before { content: ''; position: absolute; inset: 0; z-index: -2; background: linear-gradient(var(--top), var(--bg) 55vh); }
+body { position: relative; margin: 0; min-height: 100vh; min-height: calc(100lvh + 80px); /* so the page, not the top's color, is behind an iPhone's address bar */ color: var(--text); font: 15px/1.45 Inter, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 body.playing { overflow: hidden; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 700; letter-spacing: -.02em; }
@@ -23,15 +29,24 @@ a { color: inherit; text-decoration: none; }
 @keyframes appear { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 
-#glow { position: fixed; inset: -12% -10% 20%; z-index: -1; background: center/cover no-repeat; filter: blur(70px) saturate(1.3); opacity: 0; transition: opacity .6s, background-image .6s; mask-image: linear-gradient(#000 30%, transparent); -webkit-mask-image: linear-gradient(#000 30%, transparent); pointer-events: none; }
+#glow { position: absolute; left: 0; right: 0; top: 0; height: 80vh; z-index: -1; background: center/cover no-repeat; filter: blur(70px) saturate(1.3); opacity: 0; transition: opacity .6s, background-image .6s; mask-image: linear-gradient(transparent, #000 25%, #000 40%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 25%, #000 40%, transparent); pointer-events: none; }
 #glow.on { opacity: .42; }
 
 /* ---- Bar ---- */
-#bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: max(12px, env(safe-area-inset-top)) var(--side) 12px; transition: background .25s; }
-#bar.scrolled { background: rgba(8,9,12,.72); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); }
+/* As on Drunkopoly: clear and full width at the top, a floating glass island once scrolled. It stays
+   12px off the top edge: touching it makes an iPhone freeze the color of the strip above. */
+#bar { position: fixed; left: 0; right: 0; top: calc(12px + env(safe-area-inset-top)); z-index: 10; pointer-events: none; transition: padding var(--morph); }
+.island { display: flex; align-items: center; gap: 12px; height: 58px; max-width: 100vw; margin: 0 auto; padding: 0 var(--side); border: 1px solid transparent; border-radius: 0; pointer-events: auto; transition: all var(--morph); }
+#bar.scrolled { padding: 0 12px; }
+.scrolled .island { max-width: 896px; padding: 0 12px; border-color: rgba(242,244,247,.1); border-radius: 18px; background: rgba(8,9,12,.55); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 10px 40px -12px rgba(0,0,0,.55), inset 0 1px 0 rgba(242,244,247,.06); }
+#bar:not([hidden]) ~ #view { padding-top: var(--bar); }
+#bar .round, .field { background: rgba(242,244,247,.05); border-color: rgba(242,244,247,.1); }
+#bar .round { width: 40px; height: 40px; color: #b9c0ca; }
+#bar .round:hover { color: #fff; border-color: rgba(242,244,247,.3); }
+#bar .round.on { background: #fff; color: #0b0d11; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; white-space: nowrap; }
 .brand img { width: 30px; height: 30px; border-radius: 8px; }
-.field { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 420px; height: 42px; margin-left: auto; padding: 0 16px; border-radius: 21px; background: var(--glass); border: 1px solid var(--edge); color: var(--dim); }
+.field { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; max-width: 420px; height: 40px; margin-left: auto; padding: 0 16px; border-radius: 20px; border: 1px solid rgba(242,244,247,.1); color: var(--dim); }
 .field:focus-within { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.4); }
 .field input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); font-size: 16px; }
 #bar nav { display: flex; gap: 8px; }
@@ -103,7 +118,7 @@ a { color: inherit; text-decoration: none; }
 .home .message { margin: 24px auto; }
 
 /* ---- Signing in ---- */
-.signin { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 20% 0, rgba(58,86,131,.4), transparent 60%); }
+.signin { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .signin-card { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 420px; text-align: center; animation: rise .4s var(--ease); }
 .signin .logo { width: 76px; height: 76px; border-radius: 19px; }
 .signin .pill { width: 100%; height: 50px; border-radius: 25px; margin-top: 6px; }
@@ -113,7 +128,7 @@ a { color: inherit; text-decoration: none; }
 /* ---- A title ---- */
 .title { position: relative; padding: 0 var(--side); }
 .title.loading { display: grid; place-items: center; min-height: 60vh; }
-.hero-art { position: absolute; inset: -80px 0 auto; height: min(78vh, 760px); z-index: -1; background: center 20%/cover no-repeat; mask-image: linear-gradient(#000 45%, transparent); -webkit-mask-image: linear-gradient(#000 45%, transparent); animation: appear .5s; }
+.hero-art { position: absolute; inset: calc(var(--bar) * -1) 0 auto; height: min(78vh, 760px); z-index: -1; background: center 20%/cover no-repeat; mask-image: linear-gradient(transparent, #000 110px, #000 50%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 110px, #000 50%, transparent); animation: appear .5s; }
 .hero-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,9,12,.9), rgba(8,9,12,.5) 55%, rgba(8,9,12,.1)); }
 .title-text { display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; max-width: 660px; min-height: min(56vh, 540px); padding: 30px 0 26px; }
 .title-text h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.05; }
@@ -188,8 +203,10 @@ select { appearance: none; -webkit-appearance: none; padding: 7px 14px; border-r
 .upnext { position: absolute; right: 24px; bottom: 130px; width: 290px; display: grid; gap: 6px; padding: 12px; border-radius: 18px; background: rgba(28,33,41,.92); border: 1px solid var(--edge); animation: rise .3s var(--ease); } .upnext .art { aspect-ratio: 16/9; } .upnext small { font-weight: 700; letter-spacing: .06em; margin-top: 4px; } .upnext .pill { height: 38px; padding: 0 15px; }
 
 @media (max-width: 640px) {
-  #bar { flex-wrap: wrap; gap: 10px; } .brand { flex: 1; } .field { order: 3; flex-basis: 100%; max-width: none; margin: 0; } #bar .round { width: 38px; height: 38px; }
-  .level { display: none; } .controls { gap: 6px; } .controls .round { width: 38px; height: 38px; } .time { font-size: 12px; margin: 0; }
+  .brand span { display: none; } .island { gap: 9px; } .scrolled .island { padding: 0 9px; } .field { max-width: none; margin: 0; padding: 0 13px; gap: 8px; } #bar nav { gap: 6px; }
+  .level { display: none; } .controls { gap: 6px; } .controls { flex-wrap: wrap; } .controls .round { width: 42px; height: 42px; } .controls .extra { display: none; } .time { order: -1; flex-basis: 100%; margin: 0 0 2px; font-size: 13px; }
   .columns { grid-template-columns: 1fr; } .upnext { right: 14px; width: 240px; }
 }
+/* An iPhone colors the strip behind its address bar from what's at the bottom edge. */
+@media (max-width: 640px) and (orientation: portrait) { .player::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: 10px; background: #000; } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01s !important; transition-duration: .01s !important; } .spinner { animation-duration: 1.5s !important; } }

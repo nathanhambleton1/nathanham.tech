@@ -71,7 +71,9 @@ export class Player {
     this.track.addEventListener('pointermove', e => { const at = this.at(e); this.tip.textContent = TV.clock(at * this.duration); this.tip.style.left = at * 100 + '%'; });
     this.next = round('next', 'Next Episode', () => this.nextEpisode());
     this.full = round('full', 'Full Screen', () => this.fullscreen());
-    const pip = document.pictureInPictureEnabled && round('pip', 'Picture in Picture', () => (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => {}));
+    const pip = document.pictureInPictureEnabled && round('pip', 'Picture in Picture',  () => (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => {}));
+    if (pip) pip.classList.add('extra');
+    this.sound.classList.add('extra');
     this.tracks = round('captions', 'Audio and Subtitles', () => this.pickTracks());
     this.el = h('div.player.busy' + (live ? '.live' : ''), { role: 'region', 'aria-label': 'Player' }, v, this.subs, this.loading, this.spin,
       h('div.top', null, round('left', 'Back', () => this.leave()), this.name),
@@ -88,9 +90,13 @@ export class Player {
     this.off = [];
     on(window, 'popstate', () => { this.pushed = false; this.close(); });
     on(document, 'keydown', e => this.key(e));
-    on(this.el, 'pointermove', () => this.show());
-    on(v, 'click', e => { if (e.pointerType === 'touch') return this.el.classList.contains('quiet') ? this.show() : this.hide(); this.toggle(); });
-    on(v, 'dblclick', () => this.fullscreen());
+    // A finger shows and hides the controls; a mouse click plays and pauses.
+    let finger = false, hidden = false;
+    on(v, 'pointerdown', e => { finger = e.pointerType === 'touch'; hidden = this.el.classList.contains('quiet'); });
+    on(this.el, 'pointermove', e => { if (e.pointerType !== 'touch') this.show(); });
+    on(this.el, 'click', e => { if (e.target !== v) this.show(); });
+    on(v, 'click', () => { if (!finger) this.toggle(); else if (hidden) this.show(); else this.hide(); });
+    on(v, 'dblclick', () => { if (!finger) this.fullscreen(); });
     on(v, 'play', () => this.paused()); on(v, 'pause', () => { this.paused(); this.save(); });
     on(v, 'waiting', () => { if (this.state === 'playing') this.spin.hidden = false; });
     for (const n of ['playing', 'canplay', 'seeked']) on(v, n, () => { this.spin.hidden = true; });

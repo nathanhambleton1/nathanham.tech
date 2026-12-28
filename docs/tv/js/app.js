@@ -12,6 +12,34 @@ let player = null, home = null;
 function backdrop(url) {
   glow.style.backgroundImage = web(url) ? `url("${url.replace(/["\\\n]/g, encodeURIComponent)}")` : '';
   glow.classList.toggle('on', !!web(url));
+  tint(url);
+}
+// The color of the very top edge. A phone paints the strip around its clock and Dynamic Island
+// itself, in the page's color, so the page starts in a color from the artwork there.
+const PLAIN = '#08090c', theme = document.querySelector('meta[name=theme-color]');
+let edge = PLAIN, tinted = '';
+function paintTop(color) {
+  document.documentElement.style.setProperty('--top', color);
+  theme.content = color;
+}
+function tint(url, strength = 0.42) {
+  tinted = url;
+  if (!web(url)) return paintTop(edge = PLAIN);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    if (tinted !== url) return;
+    try {
+      const c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = c.height = 1;
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight / 3, 0, 0, 1, 1);
+      const p = x.getImageData(0, 0, 1, 1).data;
+      edge = '#' + [8, 9, 12].map((b, i) => Math.round(b + (p[i] - b) * strength).toString(16).padStart(2, '0')).join('');
+    } catch (e) { edge = PLAIN; }
+    if (!player) paintTop(edge);
+  };
+  img.src = url;
 }
 
 // ---- Signing in ----
@@ -44,6 +72,7 @@ function signIn() {
     timer = setTimeout(ask, 2500);
   }
   begin();
+  paintTop(edge = '#1b2536');
   return { el, leave() { over = true; clearTimeout(timer); } };
 }
 function signedOut() {
@@ -85,7 +114,8 @@ function gameCard(g) {
 // ---- Playing ----
 function play(want, options) {
   if (player) player.close();
-  player = new Player(want, { ...options, closed() { player = null; if (options.closed) options.closed(); } });
+  player = new Player(want, { ...options, closed() { player = null; paintTop(edge); if (options.closed) options.closed(); } });
+  paintTop('#000000');
 }
 function watchGame(g) {
   if (!g.live && g.start > Date.now() + 600000) return toast(`Starts at ${clock(g.start)}${g.networks[0] ? ' on ' + g.networks[0] : ''}.`);
@@ -258,6 +288,7 @@ function title(type, id) {
     draw();
   })();
   backdrop(null);
+  tint(S.background(id), 0.5);
   return { el, leave() { gone = true; } };
 }
 
@@ -371,7 +402,7 @@ function settings() {
 
 // ---- The bar at the top, and moving between pages ----
 function drawBar() {
-  const input = h('input', { type: 'search', placeholder: 'Movies and shows', 'aria-label': 'Search', enterkeyhint: 'search' });
+  const input = h('input', { type: 'search', placeholder: innerWidth < 640 ? 'Search' : 'Movies and shows', 'aria-label': 'Search', enterkeyhint: 'search' });
   let timer;
   const run = () => {
     clearTimeout(timer);
@@ -382,8 +413,8 @@ function drawBar() {
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 500); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { run(); input.blur(); } });
   const link = (to, name, label) => h('a.round', { href: '#/' + to, 'data-to': to, title: label, 'aria-label': label }, icon(name));
-  bar.replaceChildren(h('a.brand', { href: '#/' }, h('img', { src: 'icon.png', alt: '' }), h('span', null, 'TV Home')), h('label.field', null, icon('search'), input),
-    h('nav', null, link('sports', 'ball', 'Sports'), link('find', 'sparkles', 'Find Something to Watch'), link('favorites', 'heart', 'Favorites'), link('settings', 'settings', 'Settings')));
+  bar.replaceChildren(h('div.island', null, h('a.brand', { href: '#/' }, h('img', { src: 'icon.png', alt: '' }), h('span', null, 'TV Home')), h('label.field', null, icon('search'), input),
+    h('nav', null, link('find', 'sparkles', 'Find Something to Watch'), link('favorites', 'heart', 'Favorites'), link('settings', 'settings', 'Settings'))));
   bar.input = input;
 }
 function route() {
@@ -412,6 +443,6 @@ function start() {
   route();
 }
 addEventListener('hashchange', route);
-addEventListener('scroll', () => bar.classList.toggle('scrolled', scrollY > 20), { passive: true });
+addEventListener('scroll', () => bar.classList.toggle('scrolled', scrollY > 24), { passive: true });
 document.addEventListener('keydown', e => { if (e.key === '/' && !player && bar.input && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); bar.input.focus(); } });
 start();
