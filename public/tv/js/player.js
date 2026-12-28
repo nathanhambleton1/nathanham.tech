@@ -14,6 +14,56 @@ export function parseSubtitles(text) { // SRT or WebVTT
   }).filter(Boolean).sort((a, b) => a.from - b.from);
 }
 
+// Native video fullscreen (not the page's fullscreen) can only render text tracks
+// attached to the video. Keep a single reusable track with the same parsed cues as
+// the HTML overlay, and enable native rendering only while the video owns fullscreen.
+export class NativeCaptions {
+  constructor(video) {
+    this.video = video;
+    this.track = null;
+    this.ready = false;
+    this.fullscreen = false;
+  }
+  clear() {
+    this.ready = false;
+    const track = this.track;
+    if (!track) return;
+    try {
+      track.mode = 'hidden'; // disabled tracks may not expose their cues
+      for (const cue of Array.from(track.cues || [])) track.removeCue(cue);
+    } catch (e) { /* a source change may already have removed the track */ }
+    try { track.mode = 'disabled'; } catch (e) {}
+  }
+  setCues(cues) {
+    this.clear();
+    const Cue = window.VTTCue;
+    if (!cues || !cues.length || !Cue || !this.video.addTextTrack) return;
+    try {
+      // Some browsers detach programmatic tracks when the video source changes.
+      if (!this.track || !Array.from(this.video.textTracks || []).includes(this.track)) {
+        this.track = this.video.addTextTrack('subtitles', 'TV Home subtitles');
+      }
+      this.track.mode = 'hidden';
+      for (const c of cues) {
+        if (!Number.isFinite(c.from) || !Number.isFinite(c.to) || c.from < 0 || c.to <= c.from || !c.text) continue;
+        // The HTML overlay displays plain text, while native WebVTT cues parse markup.
+        const text = c.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        try { this.track.addCue(new Cue(c.from, c.to, text)); } catch (e) { /* skip a malformed cue */ }
+      }
+      this.ready = !!(this.track.cues && this.track.cues.length);
+      this.sync();
+    } catch (e) { this.clear(); }
+  }
+  setFullscreen(on) {
+    this.fullscreen = on;
+    this.sync();
+  }
+  sync() {
+    if (!this.track) return;
+    try { this.track.mode = !this.ready ? 'disabled' : this.fullscreen ? 'showing' : 'hidden'; } catch (e) {}
+  }
+}
+
 // Apps that play anything, for when the browser can't.
 function otherApps(url) {
   const u = encodeURIComponent(url), ua = navigator.userAgent;
@@ -51,6 +101,7 @@ export class Player {
     const v = this.video = h('video', { playsinline: true, preload: 'auto' }), skip = P.get('skip'), live = this.want.live;
     v.volume = TV.store.get('volume', 1);
     this.subs = h('div.subs');
+    this.nativeCaptions = new NativeCaptions(v);
     this.step = h('p.step');
     this.line = h('p.dim');
     this.name = h('div', null, h('b', null, this.want.name), this.sub = h('small'));
@@ -102,7 +153,12 @@ export class Player {
     for (const n of ['playing', 'canplay', 'seeked']) on(v, n, () => { this.spin.hidden = true; });
     on(v, 'volumechange', () => { this.sound.replaceChildren(icon(v.muted || !v.volume ? 'muted' : 'volume')); this.level.value = v.muted ? 0 : v.volume; });
     on(v, 'ended', () => this.ended());
-    on(document, 'fullscreenchange', () => { const f = !!document.fullscreenElement; this.full.replaceChildren(icon(f ? 'unfull' : 'full')); this.full.title = f ? 'Exit Full Screen' : 'Full Screen'; });
+    on(document, 'fullscreenchange', () => this.setNativeFullscreen(document.fullscreenElement === v || !!v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'fullscreen'));
+    on(v, 'webkitbeginfullscreen', () => this.setNativeFullscreen(true));
+    on(v, 'webkitendfullscreen', () => this.setNativeFullscreen(false));
+    on(v, 'webkitpresentationmodechanged', () => {
+      if (v.webkitPresentationMode) this.setNativeFullscreen(v.webkitPresentationMode === 'fullscreen');
+    });
     on(window, 'pagehide', () => this.keep());
     on(document, 'visibilitychange', () => { if (document.hidden) this.save(); });
     this.timer = setInterval(() => this.tick(), 250);
@@ -188,6 +244,7 @@ export class Player {
   // Nothing left to try: say why, and offer what can still be done.
   give(why) {
     this.session++;
+    this.setSubtitle(null, true);
     if (this.engine) this.engine.close();
     this.state = 'over';
     this.loading.hidden = false;
@@ -224,9 +281,35 @@ export class Player {
     this.track.addEventListener('pointerup', up, { once: true });
     move(e);
   }
+  setNativeFullscreen(on) {
+    clearTimeout(this.fullscreenPending);
+    this.nativeCaptions.setFullscreen(on);
+    this.subs.hidden = on; // never draw the HTML overlay and the native captions together
+    const f = on || !!document.fullscreenElement;
+    this.full.replaceChildren(icon(f ? 'unfull' : 'full'));
+    this.full.title = f ? 'Exit Full Screen' : 'Full Screen';
+    this.full.setAttribute('aria-label', this.full.title);
+  }
   fullscreen() {
-    if (document.fullscreenElement) return void document.exitFullscreen();
-    if (this.el.requestFullscreen) this.el.requestFullscreen().catch(() => {}); else if (this.video.webkitEnterFullscreen) this.video.webkitEnterFullscreen(); // iPhone has only its own
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
+    const v = this.video;
+    if (this.nativeCaptions.fullscreen || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'fullscreen') {
+      if (v.webkitExitFullscreen) try { v.webkitExitFullscreen(); } catch (e) { this.setNativeFullscreen(false); }
+      return;
+    }
+    const enterNative = () => {
+      if (this.gone || !v.webkitEnterFullscreen) return;
+      // Select the track before iOS takes over the video surface, not after the
+      // page's timers may have been throttled. The fullscreen events keep it in sync.
+      this.setNativeFullscreen(true);
+      this.fullscreenPending = setTimeout(() => {
+        if (!v.webkitDisplayingFullscreen && v.webkitPresentationMode !== 'fullscreen') this.setNativeFullscreen(false);
+      }, 1500);
+      try { v.webkitEnterFullscreen(); } catch (e) { this.setNativeFullscreen(false); }
+    };
+    if (this.el.requestFullscreen && document.fullscreenEnabled !== false) {
+      try { this.el.requestFullscreen().catch(enterNative); } catch (e) { enterNative(); }
+    } else enterNative();
   }
   show() {
     this.el.classList.remove('quiet');
@@ -339,14 +422,24 @@ export class Player {
 
   // ---- Sound, subtitles and versions ----
   setSubtitle(choice, quiet) {
+    const request = this.subtitleRequest = (this.subtitleRequest || 0) + 1;
     this.subtitle = choice;
     this.cues = null;
     this.subs.textContent = '';
+    this.nativeCaptions.clear();
     if (!choice) return;
     TV.text(choice.url, (error, text) => {
-      if (this.subtitle !== choice) return;
+      if (this.gone || request !== this.subtitleRequest || this.subtitle !== choice) return;
       const cues = error ? [] : parseSubtitles(text);
-      if (cues.length) this.cues = cues; else if (!quiet) { this.subtitle = null; toast('Those subtitles couldn’t be loaded.'); }
+      if (cues.length) {
+        this.cues = cues;
+        // Load all timed cues into the actual video, including when the subtitle
+        // download completes after entering fullscreen.
+        this.nativeCaptions.setCues(cues);
+      } else {
+        this.subtitle = null;
+        if (!quiet) toast('Those subtitles couldn’t be loaded.');
+      }
     });
   }
   pickTracks() {
@@ -386,6 +479,9 @@ export class Player {
     clearInterval(this.timer);
     clearTimeout(this.hiding);
     clearTimeout(this.counting);
+    clearTimeout(this.fullscreenPending);
+    this.setSubtitle(null, true);
+    if (this.nativeCaptions.fullscreen && this.video.webkitExitFullscreen) try { this.video.webkitExitFullscreen(); } catch (e) {}
     this.off.forEach(f => f());
     if (this.engine) this.engine.close();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
