@@ -171,6 +171,10 @@ select { appearance: none; -webkit-appearance: none; padding: 7px 14px; border-r
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; } .switch:checked { background: #34c06b; } .switch:checked::after { transform: translateX(18px); }
 
 /* ---- Setting up add-ons ---- */
+.addon-suggestions .suggested-actions { margin-top: 10px; }
+.addon-suggestions .suggestion-note { font-size: 13px; margin-top: 9px; }
+.addon-suggestions .line > span { min-width: 0; }
+.addon-suggestions .pill { flex: none; }
 .addon-form { display: grid; gap: 14px; padding: 4px 8px; }
 .field.boxed { margin: 0; padding: 0 16px; border: 1px solid var(--edge); border-radius: 14px; background: var(--glass); }
 .pick .buttons { margin-top: 14px; } .watch-on { display: block; margin-top: 18px; } .watch-on b { color: var(--text); font-weight: 600; }

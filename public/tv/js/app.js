@@ -412,17 +412,84 @@ function settings() {
   const line = (name, about, control) => h('label.line', null, h('span', null, name, about && h('small', null, about)), control);
   const pick = (key, list) => { const s = h('select', { onchange: () => P.set(key, list[s.selectedIndex][0]) }, list.map(([v, words]) => h('option', { selected: P.get(key) === v }, words))); return s; };
   const flip = key => { const c = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => P.set(key, c.checked) }); c.checked = P.get(key); return c; };
-  const addons = h('div.lines', null, h('p.line.dim', null, spinner(), 'Loading your add-ons'));
+  const addons = h('div.lines'), recommendations = h('section.addon-suggestions', { 'aria-label': 'Suggested add-ons' });
+  const manual = button('link', 'Add an Add-on', () => addAddon(drawAddons));
+  let list = [], loading = true, loadError = false, working = false, adding = [], feedback = '';
   const does = a => { const r = JSON.stringify(a.manifest.resources || []); return r.includes('stream') ? 'Streams' : r.includes('subtitles') ? 'Subtitles' : 'Catalogs'; };
-  const drawAddons = () => S.addons((error, list) => addons.replaceChildren(...(error ? [h('p.line.dim', null, 'Couldn’t load your add-ons.')] : list.map(a => {
-    let sure = false;
-    const remove = a.fixed ? null : button('', 'Remove', () => {
-      if (!sure) { sure = true; remove.lastChild.textContent = 'Remove everywhere?'; return; }
-      remove.disabled = true;
-      S.uninstall(a.transportUrl, error => { if (error) toast(error + '.'); else { home = null; toast(TV.streams.clean(a.name) + ' removed'); } drawAddons(); });
+  function renderAddons() {
+    manual.disabled = loading || working;
+    if (loadError) addons.replaceChildren(h('div.line', null, h('span.dim', null, 'Couldn’t load your add-ons.'), button('cycle', 'Retry', drawAddons)));
+    else if (loading) addons.replaceChildren(h('p.line.dim', null, spinner(), 'Loading your add-ons'));
+    else if (!list.length) addons.replaceChildren(h('p.line.dim', null, 'No add-ons installed.'));
+    else addons.replaceChildren(...list.map(a => {
+      let sure = false;
+      const remove = a.fixed ? null : button('', 'Remove', () => {
+        if (working || loading) return;
+        if (!sure) { sure = true; remove.lastChild.textContent = 'Remove everywhere?'; return; }
+        working = true;
+        feedback = '';
+        renderAddons();
+        S.uninstall(a.transportUrl, error => {
+          if (error) toast(error + '.'); else { home = null; toast(TV.streams.clean(a.name) + ' removed'); }
+          working = false;
+          drawAddons();
+        });
+      });
+      if (remove) remove.disabled = working;
+      return h('div.line', null, h('span', null, TV.streams.clean(a.name), h('small', null, does(a))), remove);
+    }));
+    const missing = loading || loadError ? [] : S.missingSuggested(list);
+    recommendations.replaceChildren();
+    if (!missing.length) return;
+    const addAll = button('link', adding.length > 1 ? 'Adding…' : 'Add all missing', () => installSuggestions(missing), '.main');
+    addAll.disabled = working;
+    add(recommendations, [
+      h('h2', null, 'Suggested add-ons'),
+      h('div.lines', null, missing.map(s => {
+        const install = button('', adding.includes(s.id) ? 'Adding…' : 'Add', () => installSuggestions([s]));
+        install.setAttribute('aria-label', 'Add ' + s.name);
+        install.disabled = working;
+        return h('div.line', null, h('span', null, s.name, h('small', null, s.about)), install);
+      })),
+      missing.length > 1 && h('p.suggested-actions', null, addAll),
+      h('p.dim.suggestion-note', null, 'These third-party add-ons are saved to your Stremio account. No personal debrid settings are included. Only add sources you trust.'),
+      feedback && h('p.dim.suggestion-note', { role: 'status' }, feedback)
+    ]);
+  }
+  function drawAddons() {
+    loading = true;
+    loadError = false;
+    renderAddons();
+    S.addons((error, fresh) => {
+      loading = false;
+      loadError = !!error;
+      list = fresh || [];
+      renderAddons();
+    }, true);
+  }
+  function installSuggestions(items) {
+    if (loading || loadError || working) return;
+    working = true;
+    adding = items.map(s => s.id);
+    feedback = '';
+    renderAddons();
+    S.installSuggested(adding, (error, result) => {
+      working = false;
+      adding = [];
+      if (error) {
+        feedback = error + '. Try again.';
+        toast(feedback);
+      } else {
+        if (result.added.length) home = null;
+        const count = result.added.length;
+        const summary = count ? count + (count === 1 ? ' add-on added' : ' add-ons added') : 'Nothing new added';
+        feedback = result.failed.length ? 'Couldn’t add ' + result.failed.join(', ') + '. Try again or add a link manually.' : '';
+        toast(summary + (result.skipped.length ? ' · ' + result.skipped.length + ' already installed' : '') +
+          (result.failed.length ? ' · ' + result.failed.length + ' unavailable' : ''));
+      }
+      drawAddons();
     });
-    return h('div.line', null, h('span', null, TV.streams.clean(a.name), h('small', null, does(a))), remove);
-  }))));
+  }
   drawAddons();
   const el = h('div.page.settings', null, h('h1', null, 'Settings'),
     h('h2', null, 'Playback'), h('div.lines', null,
@@ -431,7 +498,7 @@ function settings() {
       line('Skip back and forward', '', pick('skip', [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']]))),
     h('h2', null, 'Audio and Subtitles'), h('div.lines', null,
       line('Audio language', '', pick('audioLanguage', languages)), line('Show subtitles', '', flip('subtitlesOn')), line('Subtitle language', '', pick('subtitleLanguage', languages))),
-    h('h2', null, 'Your Add-ons'), addons, h('p.dim', null, 'These are on your Stremio account, so changes reach your other devices too.'), h('p', null, button('link', 'Add an Add-on', () => addAddon(drawAddons))),
+    h('h2', null, 'Your Add-ons'), addons, h('p.dim', null, 'These are on your Stremio account, so changes reach your other devices too.'), h('p', null, manual), recommendations,
     h('h2', null, 'Stremio'), h('div.lines', null, line('Signed in', 'Settings other than quality are shared with your TV, Mac and iPhone', button('', 'Sign Out', () => { S.signOut(); home = null; start(); }))));
   backdrop(null);
   return { el };
