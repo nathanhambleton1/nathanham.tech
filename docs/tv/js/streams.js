@@ -279,7 +279,7 @@ TV.streams = (function () {
       if (error) return done(error);
       addons = addons.filter(function (a) { return TV.stremio.serves(a.manifest, 'stream', want.type, want.videoId); });
       if (!addons.length) return done('none');
-      var skipped = 0, torrents = 0, options = [], notices = [], over = false, late, soon, list;
+      var skipped = 0, torrents = 0, elsewhere = [], options = [], notices = [], over = false, late, soon, list;
       function finish() {
         if (over) return;
         over = true;
@@ -291,6 +291,7 @@ TV.streams = (function () {
           o.refused = !!o.service && notices.some(function (n) { return n.service === plainName(o.service); });
         });
         list = goodFirst(want.videoId, understood(rank(options, target)));
+        list.elsewhere = elsewhere;
         if (notices.length) list.problem = notices[0].text;
         else if (!list.length && skipped) list.problem = 'The only versions found can’t play in a browser';
         else if (!list.length && torrents) list.problem = 'Your add-ons only have torrents for this, which a browser can’t play. Link a debrid service in your add-on’s own settings';
@@ -319,6 +320,9 @@ TV.streams = (function () {
               var o = read(s, a);
               if (playable(o)) added.push(o); else skipped++;
             } else if (s.infoHash) torrents++;
+            else if (/^https:/.test(s.externalUrl) && s.name && !elsewhere.some(function (x) { return x.name === clean(s.name); })) {
+              elsewhere.push({ name: clean(s.name), about: clean(s.title || s.description || ''), url: s.externalUrl }); // Netflix and the like
+            }
           });
           options = options.concat(added);
           answered(added);

@@ -11,7 +11,11 @@ const library = new Map([
   item('tt15239678', 'movie', 'Dune: Part Two', { timeOffset: 20000, duration: 60000, video_id: 'tt15239678', lastWatched: ago(2) }),
   item('tt0903747', 'series', 'Breaking Bad', { timeOffset: 0, duration: 60000, video_id: 'tt0903747:1:6', timesWatched: 1, lastWatched: ago(1) }),
 ]);
-let approved = false;
+const fake = { transportUrl: me + '/addon/manifest.json', manifest: { id: 'fake', name: 'Fake', types: ['movie', 'series', 'tv'], idPrefixes: ['tt', 'ch'], resources: ['stream', 'subtitles'], catalogs: [{ type: 'tv', id: 'live', name: 'Live' }] } };
+// NEW=1 starts with what a brand-new Stremio account has.
+const starter = ['https://v3-cinemeta.strem.io/manifest.json', 'https://watchhub.strem.io/manifest.json', 'https://opensubtitles-v3.strem.io/manifest.json'];
+let approved = false, addons = [fake];
+if (process.env.NEW) Promise.all(starter.map(async (transportUrl, i) => ({ transportUrl, transportName: 'http', manifest: await (await fetch(transportUrl)).json(), flags: { official: true, protected: !i } }))).then(list => { addons = list; });
 const shim = `<script>(function () { var open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (m, u) { open.call(this, m, u.replace(/^https:\\/\\/(api\\.strem\\.io|link\\.stremio\\.com)/, '${me}')); }; })();</script>`;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t' };
@@ -30,7 +34,9 @@ http.createServer((req, res) => {
       if (url === '/api/read') return json({ result: approved ? { authKey: 'fake' } : {} });
       if (url === '/api/datastoreGet') { const q = JSON.parse(body); return json({ result: q.all ? [...library.values()] : q.ids.map(i => library.get(i)).filter(Boolean) }); }
       if (url === '/api/datastorePut') { JSON.parse(body).changes.forEach(c => library.set(c._id, c)); return json({ result: { success: true } }); }
-      if (url === '/api/addonCollectionGet') return json({ result: { addons: [{ transportUrl: me + '/addon/manifest.json', manifest: { name: 'Fake', types: ['movie', 'series', 'tv'], idPrefixes: ['tt', 'ch'], resources: ['stream', 'subtitles'], catalogs: [{ type: 'tv', id: 'live', name: 'Live' }] } }] } });
+      if (url === '/api/addonCollectionGet') return json({ result: { addons } });
+      if (url === '/api/addonCollectionSet') { addons = JSON.parse(body).addons; return json({ result: { success: true } }); }
+      if (url === '/addon/manifest.json') { res.setHeader('Access-Control-Allow-Origin', '*'); return json(fake.manifest); }
       if (url.startsWith('/addon/subtitles/')) return json({ subtitles: [{ id: '1', lang: 'eng', url: me + '/subs.srt' }] });
       if (url === '/subs.srt') return res.end([...Array(60)].map((_, i) => `${i}\n00:${String(i * 2 / 60 | 0).padStart(2, 0)}:${String(i * 2 % 60).padStart(2, 0)},000 --> 00:${String(i * 2 / 60 | 0).padStart(2, 0)}:${String(i * 2 % 60 + 1).padStart(2, 0)},900\n<i>Line</i> ${i}\n`).join('\n'));
       if (url.startsWith('/addon/catalog/tv/')) return json({ metas: ['ESPN HD', 'ABC', 'FOX', 'NBA TV', 'NFL Network', 'ESPN2', 'NBC', 'CBS'].map((name, i) => ({ id: 'ch' + i, type: 'tv', name })) });

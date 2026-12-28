@@ -121,12 +121,63 @@ TV.stremio = (function () {
       if (!error && !(r.result && r.result.addons)) error = 'no add-ons';
       if (error) return done(error);
       addonList = r.result.addons.filter(function (a) { return a.manifest && /^https?:/.test(a.transportUrl); }).map(function (a) {
-        return { name: a.manifest.name || 'Add-on', manifest: a.manifest, base: a.transportUrl.replace(/\/manifest\.json.*$/, '') };
+        return { name: a.manifest.name || 'Add-on', manifest: a.manifest, base: a.transportUrl.replace(/\/manifest\.json.*$/, ''), transportUrl: a.transportUrl, fixed: !!(a.flags && a.flags.protected) };
       });
       addonsAt = Date.now();
       done(null, addonList);
     });
   }
+  // ---- Changing the account's add-ons, as in the Mac app's Stremio.swift ----
+  // An add-on's address from any link to it: its manifest, a stremio:// link or its setup page.
+  function addonLink(link) {
+    var s = (link || '').trim();
+    if (!s) return '';
+    s = s.replace(/^stremio:\/\//i, 'https://');
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    s = s.replace(/\/+$/, '').replace(/\/configure$/, '');
+    return /manifest\.json$/.test(s) ? s : s + '/manifest.json';
+  }
+  // change(list) gets a fresh copy of the whole list and returns the new one, or null to leave it.
+  function changeAddons(change, done) {
+    TV.post(API + 'addonCollectionGet', { authKey: key(), update: true }, function (error, r) {
+      var list = r && r.result && r.result.addons;
+      // Saving replaces everything on the account, so never from a list that didn't arrive whole.
+      if (error || !(list instanceof Array) || !list.length) return done('Couldn’t reach Stremio');
+      list = change(list);
+      if (!list) return done(null);
+      TV.post(API + 'addonCollectionSet', { authKey: key(), addons: list }, function (error, r) {
+        var ok = !error && r.result && r.result.success;
+        if (ok) addonList = null;
+        done(ok ? null : 'Stremio didn’t save it');
+      });
+    });
+  }
+  // done(why not, name)
+  function install(link, done) {
+    var url = addonLink(link);
+    if (!url) return done('Paste an add-on’s link first');
+    TV.get(url, function (error, m) {
+      if (error || !m.id || !m.name) return done('That link isn’t a Stremio add-on, or it isn’t answering');
+      if (m.behaviorHints && m.behaviorHints.configurationRequired) return done('This add-on needs setting up on its own page first. Then paste the link it gives you');
+      var entry = { transportUrl: url, transportName: 'http', manifest: m, flags: { official: false, protected: false } };
+      changeAddons(function (list) {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].transportUrl !== url && !(list[i].manifest && list[i].manifest.id === m.id)) continue;
+          if (list[i].flags) entry.flags = list[i].flags;
+          list[i] = entry; // the same add-on with new settings takes the old one's place
+          return list;
+        }
+        return list.concat([entry]);
+      }, function (error) { done(error, m.name); });
+    }, 15000);
+  }
+  function uninstall(url, done) {
+    changeAddons(function (list) {
+      var kept = list.filter(function (a) { return a.transportUrl !== url || (a.flags && a.flags.protected); });
+      return kept.length < list.length ? kept : null;
+    }, done);
+  }
+
   function has(list, value) { return !(list instanceof Array) || list.indexOf(value) >= 0; }
   function prefixed(list, id) {
     return !(list instanceof Array) || !list.length || list.some(function (p) { return id.indexOf(p) === 0; });
@@ -222,7 +273,7 @@ TV.stremio = (function () {
 
   return {
     CINEMETA: CINEMETA, FINISHED: FINISHED, key: key, watching: function () { return watching; }, background: background, poster: poster, episodeLabel: episodeLabel, library: library, put: put, catalog: catalog, meta: meta,
-    episodes: episodes, nextEpisode: nextEpisode, continueWatching: continueWatching, addons: addons, serves: serves, search: search,
+    episodes: episodes, nextEpisode: nextEpisode, continueWatching: continueWatching, addons: addons, addonLink: addonLink, install: install, uninstall: uninstall, serves: serves, search: search,
     saveProgress: saveProgress, sendUnsaved: sendUnsaved,
     linkCode: function (done) {
       TV.get(LINK + 'create?type=Create', function (error, r) { done(error || (r.result && r.result.code ? null : 'no code'), r && r.result); });

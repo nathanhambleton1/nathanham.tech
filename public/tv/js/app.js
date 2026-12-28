@@ -153,7 +153,7 @@ function makeHome() {
     });
   }
   S.addons((error, list) => {
-    if (error || list.some(a => TV.stremio.serves(a.manifest, 'stream', 'movie', 'tt0111161'))) return;
+    if (error || setUp(list)) return;
     hello.replaceChildren(noAddons());
   });
   const games = watchScores((quick, done) => TV.sports.load(quick, done), list => sports.fill(list.map(gameCard)));
@@ -176,8 +176,32 @@ function watchScores(load, show) {
   return { start() { on = true; tick(); }, stop() { on = false; clearTimeout(timer); } };
 }
 const message = (mark, title, text, ...more) => h('div.message', null, icon(mark), h('h2', null, title), h('p.dim', null, text), more);
-const noAddons = () => message('link', 'Add your streaming add-ons', 'Your Stremio account has no add-ons with videos yet. Install them in Stremio with your own debrid service, then reload this page. They show up here by themselves.',
-  h('a.pill', { href: 'https://web.stremio.com/#/addons', target: '_blank', rel: 'noopener' }, icon('out'), h('span', null, 'Open Stremio’s add-ons')));
+// What every new Stremio account starts with: none of it has videos a browser can play.
+const STARTER = /watchhub\.strem\.io|publicdomainmovies|\/\/(127\.0\.0\.1|localhost):11470/;
+const setUp = list => list.some(a => !STARTER.test(a.transportUrl) && ['movie', 'series'].some(t => S.serves(a.manifest, 'stream', t, 'tt0111161')));
+const noAddons = () => message('link', 'One more step to play', 'Your Stremio account doesn’t have an add-on with videos yet. Add one and movies and shows play right here. It’s saved to your account, so you only do it once.', button('link', 'Add an Add-on', () => addAddon(), '.main'));
+function addAddon(added) {
+  const input = h('input', { type: 'text', inputmode: 'url', placeholder: 'Add-on link', 'aria-label': 'Add-on link', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' }), say = h('p.dim');
+  const save = button('', 'Add', null, '.main');
+  const form = h('form.addon-form', { onsubmit: e => {
+    e.preventDefault();
+    if (save.disabled) return;
+    save.disabled = true;
+    say.replaceChildren(spinner(), 'Adding it to your account');
+    S.install(input.value, (error, name) => {
+      save.disabled = false;
+      if (error) return say.replaceChildren(error + '.');
+      close();
+      toast(TV.streams.clean(name) + ' added');
+      home = null; // its shelves and games may change
+      if (added) added(); else route();
+    });
+  } }, h('p', null, 'Open the add-on’s page, choose its settings (with your debrid service, if you have one), then copy its install link and paste it here.'), h('label.field.boxed', null, icon('link'), input), save, say,
+    h('p.dim', null, 'Add-ons are made by other people, and whoever runs one can see what you look up in it. Only add ones you trust.'));
+  save.type = 'submit';
+  const close = sheet('Add an add-on', 'Saved to your Stremio account, on every device', form, '.small');
+  input.focus({ preventScroll: true });
+}
 
 // ---- A title ----
 function title(type, id) {
@@ -204,7 +228,7 @@ function title(type, id) {
     return found[v.id] = found[v.id] || call(TV.streams.find, want(v)).then(({ error, value }) => {
       const list = value || [];
       if (!list.length) delete found[v.id];
-      return { list, why: list.problem ? list.problem + '.' : error === 'none' ? 'None of your Stremio add-ons have videos for this.' : error ? 'Couldn’t reach your add-ons.' : 'No versions a browser can play yet.' };
+      return { list, elsewhere: list.elsewhere || [], why: list.problem ? list.problem + '.' : error === 'none' ? 'None of your Stremio add-ons have videos for this.' : error ? 'Couldn’t reach your add-ons.' : 'No versions a browser can play yet.' };
     });
   }
   function start(v, { over = false, index = 0 } = {}) {
@@ -271,7 +295,13 @@ function title(type, id) {
         at ? h('p.far', null, h('span.meter', null, h('i', { style: `width:${Math.round(at * 100000 / state.duration)}%` })), TV.remaining(state.duration / 1000 - at)) : done && h('p.far', null, icon('check'), 'Watched'),
         v ? pick : h('p.pick', null, 'No episodes listed yet.')),
       ...(series && v ? [guide = make()] : []));
-    if (v) versions(v).then(r => pick.replaceChildren(r.list.length ? TV.streams.summary(r.list[0]) : r.why));
+    if (v) versions(v).then(async r => {
+      if (r.list.length) return pick.replaceChildren(TV.streams.summary(r.list[0]));
+      const { value } = await call(S.addons), ready = !value || setUp(value), others = r.elsewhere;
+      pick.replaceChildren(ready ? r.why : 'To play this here, add an add-on with videos to your Stremio account.',
+        !ready && h('span.buttons', null, button('link', 'Add an Add-on', () => addAddon())),
+        others.length > 0 && h('span.watch-on', null, h('b', null, 'Watch it on'), h('span.buttons', null, others.slice(0, 6).map(x => h('a.pill', { href: x.url, target: '_blank', rel: 'noopener', title: x.about }, icon('out'), h('span', null, x.name))))));
+    });
   }
   (async () => {
     const [m, mine] = await Promise.all([call(S.meta, type, id), call(S.library, [id])]);
@@ -383,10 +413,17 @@ function settings() {
   const pick = (key, list) => { const s = h('select', { onchange: () => P.set(key, list[s.selectedIndex][0]) }, list.map(([v, words]) => h('option', { selected: P.get(key) === v }, words))); return s; };
   const flip = key => { const c = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => P.set(key, c.checked) }); c.checked = P.get(key); return c; };
   const addons = h('div.lines', null, h('p.line.dim', null, spinner(), 'Loading your add-ons'));
-  S.addons((error, list) => addons.replaceChildren(...(error ? [h('p.line.dim', null, 'Couldn’t load your add-ons.')] : list.map(a => {
-    const does = ['movie', 'series', 'tv'].some(t => S.serves(a.manifest, 'stream', t, 'tt1')) || JSON.stringify(a.manifest.resources || []).includes('stream') ? 'Streams' : JSON.stringify(a.manifest.resources || []).includes('subtitles') ? 'Subtitles' : 'Catalogs';
-    return h('div.line', null, h('span', null, TV.streams.clean(a.name)), h('span.dim', null, does));
+  const does = a => { const r = JSON.stringify(a.manifest.resources || []); return r.includes('stream') ? 'Streams' : r.includes('subtitles') ? 'Subtitles' : 'Catalogs'; };
+  const drawAddons = () => S.addons((error, list) => addons.replaceChildren(...(error ? [h('p.line.dim', null, 'Couldn’t load your add-ons.')] : list.map(a => {
+    let sure = false;
+    const remove = a.fixed ? null : button('', 'Remove', () => {
+      if (!sure) { sure = true; remove.lastChild.textContent = 'Remove everywhere?'; return; }
+      remove.disabled = true;
+      S.uninstall(a.transportUrl, error => { if (error) toast(error + '.'); else { home = null; toast(TV.streams.clean(a.name) + ' removed'); } drawAddons(); });
+    });
+    return h('div.line', null, h('span', null, TV.streams.clean(a.name), h('small', null, does(a))), remove);
   }))));
+  drawAddons();
   const el = h('div.page.settings', null, h('h1', null, 'Settings'),
     h('h2', null, 'Playback'), h('div.lines', null,
       line('Quality', 'Only for this browser', pick('quality', [[2160, 'Best (4K)'], [1080, '1080p'], [720, '720p']])),
@@ -394,7 +431,7 @@ function settings() {
       line('Skip back and forward', '', pick('skip', [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']]))),
     h('h2', null, 'Audio and Subtitles'), h('div.lines', null,
       line('Audio language', '', pick('audioLanguage', languages)), line('Show subtitles', '', flip('subtitlesOn')), line('Subtitle language', '', pick('subtitleLanguage', languages))),
-    h('h2', null, 'Your Add-ons'), addons, h('p.dim', null, 'These come from your Stremio account. Add or remove them in Stremio, then reload this page.'),
+    h('h2', null, 'Your Add-ons'), addons, h('p.dim', null, 'These are on your Stremio account, so changes reach your other devices too.'), h('p', null, button('link', 'Add an Add-on', () => addAddon(drawAddons))),
     h('h2', null, 'Stremio'), h('div.lines', null, line('Signed in', 'Settings other than quality are shared with your TV, Mac and iPhone', button('', 'Sign Out', () => { S.signOut(); home = null; start(); }))));
   backdrop(null);
   return { el };
