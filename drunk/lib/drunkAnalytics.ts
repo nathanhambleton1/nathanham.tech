@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import drunkSupabase, { SUPABASE_ANON_KEY, SUPABASE_URL } from "./drunkSupabase";
+import drunkSupabase, { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./drunkSupabase";
 
 /*
  * Tiny first-party analytics for Drunkopoly: one row per screen viewed, plus
@@ -99,13 +99,13 @@ const externalReferrer = () => {
   }
 };
 
-const post = (fn: string, body: Record<string, unknown>, token = SUPABASE_ANON_KEY) =>
+const post = (fn: string, body: Record<string, unknown>, token = SUPABASE_PUBLISHABLE_KEY) =>
   fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: "POST",
     // keepalive lets the final ping finish while the tab is closing
     keepalive: true,
     headers: {
-      apikey: SUPABASE_ANON_KEY,
+      apikey: SUPABASE_PUBLISHABLE_KEY,
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },

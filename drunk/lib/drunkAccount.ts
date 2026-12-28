@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { drunkSupabase as supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./drunkSupabase";
+import { drunkSupabase as supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./drunkSupabase";
 import { toE164 } from "./phone";
 
 // Drunkopoly accounts: just a phone number — no password, no email, no texts.
@@ -122,8 +122,8 @@ const callAuth = async <T = any>(action: string, payload: Record<string, unknown
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${userToken ?? SUPABASE_ANON_KEY}`,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${userToken ?? SUPABASE_PUBLISHABLE_KEY}`,
       },
       body: JSON.stringify({ action, ...payload }),
     });

@@ -17,8 +17,9 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+// Supabase provides both sets of keys as JSON, keyed by name.
+const SECRET_KEY: string = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)["default"];
+const PUBLISHABLE_KEY: string = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS")!)["default"];
 
 // Placeholder address for the auth user. Never emailed (nothing here sends mail).
 const PLACEHOLDER_EMAIL_DOMAIN = "players.nathanham.tech";
@@ -30,9 +31,9 @@ const cors = {
 };
 
 const admin = () =>
-  createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const anon = () =>
-  createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
 class Fail extends Error {
   constructor(public code: string, message: string, public status = 400, public extra: Record<string, unknown> = {}) {

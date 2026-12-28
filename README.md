@@ -30,7 +30,7 @@ npm run dev
 `main` at the custom domain in `docs/CNAME`. The
 [Deploy to GitHub Pages](.github/workflows/deploy.yml) workflow builds and
 deploys on pushes that touch the site; it needs the `SUPABASE_URL` and
-`SUPABASE_ANON_KEY` repository secrets. A
+`SUPABASE_ANON_KEY` (the publishable key) repository secrets. A
 [heartbeat workflow](.github/workflows/supabase-heartbeat.yml) pings Supabase
 three times a day so the free project doesn't pause.
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "../lib/drunkSupabase";
 import { useNavigate } from "react-router-dom";
 import { toast } from "../components/ui/use-toast";
 import { ArrowLeft, ArrowUp, ChevronLeft, Pencil } from "lucide-react";
@@ -7,10 +8,7 @@ import PlayerAvatar from "../components/PlayerAvatar";
 import PaymentCard from "../components/PaymentCard";
 import { PLAYER_SELECT, withLiveAvatars } from "../lib/playerAvatars";
 
-const supabaseUrl = "https://kcyrvubzhsphpxfsewii.supabase.co";
-const supabaseAnonKey =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtjeXJ2dWJ6aHNwaHB4ZnNld2lpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxODAwMTcsImV4cCI6MjA3ODc1NjAxN30.8psClrpif-F1DWj67u2tErnU8-4ZYjw5LvEfRK3oHkI";
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 type ChatRow = {
   id: string;
