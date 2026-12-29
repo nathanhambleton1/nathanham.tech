@@ -5,7 +5,7 @@
 // here — nothing else needs to know about it.
 
 import type { LucideIcon } from "lucide-react";
-import { Briefcase, Beer, Plane, Wallet } from "lucide-react";
+import { Briefcase, Gamepad2, Plane, Wallet } from "lucide-react";
 
 export type SiteGroup = "main" | "tools";
 
@@ -21,9 +21,9 @@ export interface Site {
 
 export const SITES: Site[] = [
   {
-    path: "/drunk",
+    path: "/games",
     name: "Games",
-    icon: Beer,
+    icon: Gamepad2,
     group: "main",
   },
   {
@@ -51,8 +51,6 @@ export const SITE_GROUPS: { key: SiteGroup; label: string }[] = [
   { key: "main", label: "Sites" },
   { key: "tools", label: "Tools" },
 ];
-
-export const DEFAULT_TITLE = "Nathan Hambleton";
 
 export const SOCIAL_LINKS: { name: string; href: string }[] = [
   { name: "GitHub", href: "https://github.com/nathanhambleton1" },

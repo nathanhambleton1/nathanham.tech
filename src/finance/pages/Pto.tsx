@@ -321,7 +321,7 @@ export default function Pto() {
                     Pay period starts
                   </span>
                   <span>
-                    <i style={{ background: "var(--gold)" }} />
+                    <i style={{ background: "var(--accent-month)" }} />
                     PTO becomes available
                   </span>
                   <span>
@@ -349,7 +349,7 @@ export default function Pto() {
                   {selected > today ? "Projected balance" : "Current balance"} as of this date
                 </div>
                 {makeupByDate.has(selected) && (
-                  <div className="day-detail-sub" style={{ marginTop: 4, color: "hsl(var(--brand))" }}>
+                  <div className="day-detail-sub" style={{ marginTop: 4, color: "var(--accent-month)" }}>
                     +{makeupByDate.get(selected)!.toFixed(2)} hrs extra owed this day (flex make-up)
                   </div>
                 )}

@@ -1,18 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { drawGrid, fitColumns } from "@/lib/asciiFont";
 
-// "nathanham.tech" drawn in terminal characters. It resolves out of static once
+// A page's name drawn in terminal characters. It resolves out of static once
 // on load, then sits still until the pointer passes over it.
-
-const GLYPHS: Record<string, string[]> = {
-  n: ["     ", "     ", "#### ", "#   #", "#   #", "#   #", "#   #"],
-  a: ["     ", "     ", " ####", "#   #", "#   #", "#  ##", " ## #"],
-  t: [" #  ", " #  ", "####", " #  ", " #  ", " #  ", " ###"],
-  h: ["#    ", "#    ", "#### ", "#   #", "#   #", "#   #", "#   #"],
-  m: ["     ", "     ", "#### ", "# # #", "# # #", "# # #", "# # #"],
-  e: ["     ", "     ", " ### ", "#   #", "#####", "#    ", " ### "],
-  c: ["     ", "     ", " ####", "#    ", "#    ", "#    ", " ####"],
-  ".": ["  ", "  ", "  ", "  ", "  ", "##", "##"],
-};
 
 /** Light to dense, the usual ASCII shading ramp. */
 const RAMP = ".:-=+*#%@";
@@ -20,21 +10,14 @@ const SOLID = "#";
 const INTRO_MS = 1100;
 const POINTER_RADIUS = 9;
 
-// A character cell is about twice as tall as it is wide, so each pixel is two characters.
-const drawWord = (word: string) =>
-  Array.from({ length: 7 }, (_, y) =>
-    [...word].map((ch) => GLYPHS[ch][y].replace(/./g, "$&$&")).join("  "),
-  );
-
-const LINES = [...drawWord("nathanham"), "", ...drawWord(".tech")];
-const COLS = Math.max(...LINES.map((line) => line.length));
-const GRID = LINES.map((line) => line.padEnd(COLS));
-const STATIC_ART = GRID.join("\n");
-
 const randomChar = () => RAMP[Math.floor(Math.random() * RAMP.length)];
 
-const AsciiWordmark = () => {
+/** `lines` must keep the same identity between renders, or the intro replays. */
+const AsciiWordmark = ({ lines }: { lines: string[] }) => {
   const ref = useRef<HTMLPreElement>(null);
+  const grid = useMemo(() => drawGrid(lines), [lines]);
+  const cols = grid[0].length;
+  const art = grid.join("\n");
 
   useEffect(() => {
     const el = ref.current;
@@ -49,7 +32,7 @@ const AsciiWordmark = () => {
     const draw = (now: number) => {
       const intro = (now - start) / INTRO_MS;
       if (intro >= 1 && heat < 0.05) {
-        el.textContent = STATIC_ART;
+        el.textContent = art;
         frame = 0;
         return;
       }
@@ -57,12 +40,12 @@ const AsciiWordmark = () => {
       if (now - lastDraw < 40) return;
       lastDraw = now;
 
-      el.textContent = GRID.map((line, y) =>
+      el.textContent = grid.map((line, y) =>
         [...line]
           .map((ch, x) => {
             const lit = ch !== " ";
             // Intro: static clears from left to right with a ragged edge.
-            if (intro < 1 && x / COLS > intro * 1.4 - Math.random() * 0.4) {
+            if (intro < 1 && x / cols > intro * 1.4 - Math.random() * 0.4) {
               return lit || Math.random() < 0.12 ? randomChar() : " ";
             }
             const near = 1 - Math.hypot((x - pointer.x) / 2, y - pointer.y) / POINTER_RADIUS;
@@ -79,8 +62,8 @@ const AsciiWordmark = () => {
     const onMove = (event: PointerEvent) => {
       const box = el.getBoundingClientRect();
       pointer = {
-        x: ((event.clientX - box.left) / box.width) * COLS,
-        y: ((event.clientY - box.top) / box.height) * GRID.length,
+        x: ((event.clientX - box.left) / box.width) * cols,
+        y: ((event.clientY - box.top) / box.height) * grid.length,
       };
       heat = 1;
       if (!frame) frame = requestAnimationFrame(draw);
@@ -92,18 +75,18 @@ const AsciiWordmark = () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("pointermove", onMove);
     };
-  }, []);
+  }, [grid, cols, art]);
 
   return (
-    <h1 aria-label="nathanham.tech" className="[container-type:inline-size]">
+    <h1 aria-label={lines.join("")} className="[container-type:inline-size]">
       {/* Sized so the full width of the art always fits its column. */}
       <pre
         ref={ref}
         aria-hidden
         className="w-max select-none font-mono font-bold leading-[1.08] text-[#f5f5f7]"
-        style={{ fontSize: `calc(100cqw / ${COLS} / 0.602)` }}
+        style={{ fontSize: fitColumns(cols) }}
       >
-        {STATIC_ART}
+        {art}
       </pre>
     </h1>
   );

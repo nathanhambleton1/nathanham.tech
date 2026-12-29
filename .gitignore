@@ -32,3 +32,6 @@ lab-public/
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Real finance data: never commit
+supabase/finance_migrate_data.sql

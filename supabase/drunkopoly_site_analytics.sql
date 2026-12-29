@@ -8,7 +8,7 @@
 --
 -- One row = one view of one screen ('lobby', 'game', 'rules', 'messages',
 -- 'player'). `seconds` is time the tab was actually visible on that screen,
--- topped up by heartbeat pings from drunk/lib/drunkAnalytics.ts.
+-- topped up by heartbeat pings from games/lib/drunkAnalytics.ts.
 
 create table if not exists public.drunkopoly_page_views (
   id uuid primary key,

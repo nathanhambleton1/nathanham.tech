@@ -1,7 +1,7 @@
 // GitHub Pages serves one static index.html for the whole SPA, so link
 // previews (iMessage, Slack, etc. don't run JS) always show the portfolio's
 // title and image. This writes real HTML entry points for the Drunkopoly
-// routes with their own title, home screen icon and share image. The React app still
+// routes with their own preview title, home screen icon and share image. The React app still
 // boots from them exactly as it does from index.html.
 const fs = require('fs');
 const path = require('path');
@@ -14,10 +14,10 @@ const IMAGE = `${SITE}/drunkopoly/share.jpg`;
 const DESCRIPTION = 'The drinking board game. Roll, buy, drink.';
 
 const PAGES = [
-  { route: 'drunk/drunkopoly', title: 'Drunkopoly' },
-  { route: 'drunk/drunkopoly/rules', title: 'Drunkopoly · Rules' },
-  { route: 'drunk/drunkopoly/messages', title: 'Drunkopoly · Messages' },
-  { route: 'drunk/drunkopoly/player', title: 'Drunkopoly · Player Stats' },
+  { route: 'games/drunkopoly', title: 'Drunkopoly' },
+  { route: 'games/drunkopoly/rules', title: 'Drunkopoly · Rules' },
+  { route: 'games/drunkopoly/messages', title: 'Drunkopoly · Messages' },
+  { route: 'games/drunkopoly/player', title: 'Drunkopoly · Player Stats' },
 ];
 
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -27,7 +27,8 @@ function headFor({ route, title }) {
   const t = escape(title);
   const d = escape(DESCRIPTION);
   return [
-    `<title>${t}</title>`,
+    `<title>nathanham.tech</title>`,
+    `<meta name="apple-mobile-web-app-title" content="Drunkopoly" />`,
     `<meta name="description" content="${d}" />`,
     `<meta name="theme-color" content="#000000" />`,
     `<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />`,
@@ -58,10 +59,13 @@ try {
 
   for (const page of PAGES) {
     const html = base.replace('</head>', `  ${headFor(page)}\n  </head>`);
-    const outDir = path.join(docsDir, page.route);
-    fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
-    console.log(`Wrote docs/${page.route}/index.html (Drunkopoly share preview)`);
+    // Links shared before the games moved from /drunk to /games keep their preview.
+    for (const route of [page.route, page.route.replace('games/', 'drunk/')]) {
+      const outDir = path.join(docsDir, route);
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
+      console.log(`Wrote docs/${route}/index.html (Drunkopoly share preview)`);
+    }
   }
 } catch (err) {
   console.error('Failed to write Drunkopoly share pages:', err);

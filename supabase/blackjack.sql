@@ -381,11 +381,5 @@ end;
 $$ language plpgsql immutable;
 
 --------------------------------------------------------------------------------
--- REALTIME PUBLICATION (run in Supabase dashboard if needed)
+-- REALTIME: see blackjack_realtime.sql
 --------------------------------------------------------------------------------
--- alter publication supabase_realtime add table public.blackjack_games;
--- alter publication supabase_realtime add table public.blackjack_players;
--- alter publication supabase_realtime add table public.blackjack_rounds;
--- alter publication supabase_realtime add table public.blackjack_hands;
--- alter publication supabase_realtime add table public.blackjack_actions;
--- alter publication supabase_realtime add table public.blackjack_chip_requests;

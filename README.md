@@ -8,7 +8,7 @@ to several small sites, all in one React app.
 | `/` | Home screen, generated from [`src/lib/sites.ts`](src/lib/sites.ts) |
 | `/portfolio` | Portfolio: projects, experience and skills |
 | `/travel` | Travel: trips, a map and the glass collection |
-| `/drunk` | Games: Drunkopoly, blackjack, beer pong, power hour and more (source in [`drunk/`](drunk)) |
+| `/games` | Games: Drunkopoly, blackjack, power hour and more (source in [`games/`](games)) |
 | `/tv` | TV Home in the browser, signed in with your own Stremio account. Plain JavaScript in [`public/tv`](public/tv), no build; try it with `node scripts/tv-test.cjs` |
 | `/finance` | Finance (password-gated): paychecks, bills, savings, taxes and PTO. See [FINANCE.md](FINANCE.md) |
 
@@ -38,11 +38,12 @@ three times a day so the free project doesn't pause.
 
 Add its route in [`src/App.tsx`](src/App.tsx) and an entry in
 [`src/lib/sites.ts`](src/lib/sites.ts); the home screen lists it if its
-group is `main`.
+group is `main`. A plain HTML page in `public/`, like Remote, is listed in
+[`src/pages/Home.tsx`](src/pages/Home.tsx) instead.
 
 ## The dog
 
-The golden retriever on the home screen lives in [`src/mascot`](src/mascot):
+The golden retriever on the home screen and the games page lives in [`src/mascot`](src/mascot):
 `rig.ts` is his skeleton and gaits, `draw.ts` paints him, his clothes and his
 toys, `turn.ts` paints him in 3D while he turns, `floor.ts` draws the glitching
 floor and splashes, and `brain.ts` decides what he does. His coat, outfit, toy and habits

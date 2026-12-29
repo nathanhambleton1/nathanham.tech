@@ -7,7 +7,11 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { TerminalScreen } from "@/components/TerminalPage";
 import { useFinanceAuth } from "../context/FinanceAuth";
+
+const TITLE = ["finance"];
 
 export default function FinanceGate({ children }: { children: ReactNode }) {
   const { unlocked, loading, signIn } = useFinanceAuth();
@@ -19,10 +23,8 @@ export default function FinanceGate({ children }: { children: ReactNode }) {
   // login screen at someone who is already signed in.
   if (loading) {
     return (
-      <div className="finance-gate">
-        <div className="finance-gate-card">
-          <p className="muted">Checking your session…</p>
-        </div>
+      <div className="shell shell-loading">
+        <p className="muted">Checking your session…</p>
       </div>
     );
   }
@@ -46,31 +48,28 @@ export default function FinanceGate({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="finance-gate">
-      <form className="finance-gate-card" onSubmit={submit}>
-        <div className="finance-gate-mark">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M7 11V8a5 5 0 0 1 10 0v3m-11 0h12v10H6V11Z" />
-          </svg>
+    <TerminalScreen title={TITLE}>
+      <form className="gate" onSubmit={submit}>
+        <div className="gate-prompt">
+          <span aria-hidden className="prompt-mark">$</span>
+          <input
+            type="password"
+            autoFocus
+            autoComplete="current-password"
+            placeholder="Password"
+            aria-label="Password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
         </div>
-        <h1>Finance</h1>
-        <p>Enter your password to open your finances.</p>
-
-        <input
-          type="password"
-          autoFocus
-          autoComplete="current-password"
-          placeholder="Password"
-          aria-label="Password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <button className="button" type="submit" disabled={submitting || !password} style={{ width: "100%" }}>
+        <button className="button" type="submit" disabled={submitting || !password}>
           {submitting ? "Unlocking…" : "Unlock"}
         </button>
-
-        {error && <p className="finance-gate-error">{error}</p>}
       </form>
-    </div>
+      <p role="alert" className="gate-error">{error}</p>
+      <Link to="/" className="home-link">
+        <span aria-hidden>{"< "}</span>Home
+      </Link>
+    </TerminalScreen>
   );
 }

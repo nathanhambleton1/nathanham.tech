@@ -14,7 +14,7 @@ export default function Finance() {
   return (
     <Suspense
       fallback={
-        <div className="grid min-h-[60vh] place-items-center text-sm text-muted-foreground">Loading…</div>
+        <div className="grid min-h-[100svh] place-items-center bg-black font-mono text-sm text-white/60">Loading…</div>
       }
     >
       <FinanceApp />

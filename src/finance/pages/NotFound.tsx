@@ -3,6 +3,7 @@
 // is still there to get them back.
 
 import { Link, useLocation } from "react-router-dom";
+import PixelTitle from "@/components/PixelTitle";
 import PageFrame from "../components/PageFrame";
 
 export default function NotFound() {
@@ -13,9 +14,8 @@ export default function NotFound() {
       {() => (
         <article className="card coming-panel">
           <div>
-            <div className="coming-mark">?</div>
             <p className="eyebrow">No such page</p>
-            <h1>That page isn&rsquo;t here</h1>
+            <PixelTitle text="Not found" />
             <p>
               Nothing is served at <code>{location.pathname}</code>.
             </p>

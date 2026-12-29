@@ -6,7 +6,7 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import PixelTitle from "@/components/PixelTitle";
 import type { Decimal } from "../lib/money";
 import { fmtMoney, fmtPercent, money } from "../lib/money";
 
@@ -27,7 +27,7 @@ export function PageHead({
     <div className="page-head">
       <div>
         <p className="eyebrow">{eyebrow}</p>
-        <h1>{title}</h1>
+        <PixelTitle text={title} />
         {subtitle && <p className="subtitle">{subtitle}</p>}
       </div>
       {actions && <div className="button-row">{actions}</div>}
@@ -74,36 +74,26 @@ export function Metric({
   value,
   note,
   notePositive = false,
-  icon,
 }: {
   label: ReactNode;
   value: ReactNode;
   note?: ReactNode;
   notePositive?: boolean;
-  icon?: string;
 }) {
   return (
     <article className="card metric">
       <span className="metric-label">{label}</span>
       <div className="metric-value">{value}</div>
       {note && <div className={`metric-note${notePositive ? " positive" : ""}`}>{note}</div>}
-      {icon && (
-        <svg className="metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d={icon} />
-        </svg>
-      )}
     </article>
   );
 }
 
-/** The circled-i note the original used for advisory copy. */
+/** A note worth reading, marked with the same "!" as the games' notices. */
 export function Advisory({ children, style }: { children: ReactNode; style?: React.CSSProperties }) {
   return (
     <div className="advisory" style={style}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5m0-8h.01" />
-      </svg>
+      <span aria-hidden className="prompt-mark">!</span>
       <span>{children}</span>
     </div>
   );
@@ -134,6 +124,25 @@ export function Empty({ children, colSpan }: { children: ReactNode; colSpan?: nu
   return <p className="empty">{children}</p>;
 }
 
+/** [#####.....], filling whatever width it is given. An overrun is drawn in "!" as well as red. */
+export function CharBar({ percent, danger = false }: { percent: number; danger?: boolean }) {
+  return (
+    <div aria-hidden className="char-bar">
+      <span>[</span>
+      <div className="char-track">
+        {".".repeat(200)}
+        <div
+          className={`char-fill${danger ? " danger" : ""}`}
+          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+        >
+          {(danger ? "!" : "#").repeat(200)}
+        </div>
+      </div>
+      <span>]</span>
+    </div>
+  );
+}
+
 export function ProgressRow({
   title,
   value,
@@ -156,12 +165,7 @@ export function ProgressRow({
         <span className="progress-title">{title}</span>
         {value && <span className="progress-value">{value}</span>}
       </div>
-      <div className="progress-track">
-        <div
-          className={`progress-fill${danger ? " danger-fill" : ""}`}
-          style={{ width: `${Math.max(0, Math.min(100, width))}%` }}
-        />
-      </div>
+      <CharBar percent={width} danger={danger} />
       {(leftDetail || rightDetail) && (
         <div className="progress-detail">
           <span>{leftDetail}</span>
@@ -270,7 +274,7 @@ export function Modal({
             <h2 id={headingId}>{title}</h2>
           </div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Close">
-            <X size={18} strokeWidth={2} />
+            x
           </button>
         </div>
         <div className="dialog-body">{children}</div>

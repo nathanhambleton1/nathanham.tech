@@ -2,17 +2,23 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import SiteLayout from "./components/SiteLayout";
 import Home from "./pages/Home";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
-import Drunk from "./pages/Drunk";
+import Games from "./pages/Games";
 import Travel from "./pages/Travel";
 import Finance from "./pages/Finance";
 
 const queryClient = new QueryClient();
+
+/** The games used to live at /drunk. Old invites, QR codes and bookmarks still open. */
+const OldGamesLink = () => {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={pathname.replace(/^\/drunk/i, "/games") + search + hash} replace />;
+};
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -25,11 +31,12 @@ const App = () => (
             <Route path="/" element={<Home />} />
             <Route element={<SiteLayout />}>
               <Route path="portfolio" element={<Index />} />
-              <Route path="finance/*" element={<Finance />} />
               <Route path="*" element={<NotFound />} />
             </Route>
-            <Route path="drunk/*" element={<Drunk />} />
+            <Route path="games/*" element={<Games />} />
+            <Route path="drunk/*" element={<OldGamesLink />} />
             <Route path="travel/*" element={<Travel />} />
+            <Route path="finance/*" element={<Finance />} />
           </Routes>
         </BrowserRouter>
       </TooltipProvider>

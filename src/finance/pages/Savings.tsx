@@ -11,7 +11,8 @@
 
 import { useState } from "react";
 import PageFrame from "../components/PageFrame";
-import { Button, Card, Field, FormActions, Modal, PageHead, SectionHead, Tag } from "../components/ui";
+import { CATEGORICAL } from "../components/charts";
+import { Button, Card, CharBar, Field, FormActions, Modal, PageHead, SectionHead, Tag } from "../components/ui";
 import { useAction } from "../lib/actions";
 import { buckets, percentOfTotal, savingsBreakdown, type Bucket } from "../lib/buckets";
 import {
@@ -21,9 +22,6 @@ import { ZERO, fmtMoney, fmtPercent, sum as sumMoney } from "../lib/money";
 import { fmtMonthShort } from "../lib/dates";
 import type { FinanceData } from "../lib/data";
 import { CASH_ACCOUNT_TYPES, GOAL_TYPES, GOAL_TYPE_LABELS } from "../lib/types";
-
-/** Five stable slice colours, in the order the palette pairs safely. */
-const SLICE_COLORS = ["hsl(var(--brand))", "#4fb393", "#8b7cf0", "#e0a24a", "#e26d5c"];
 
 const BLANK = {
   name: "", goal_type: "other", target_amount: "", current_amount: "0",
@@ -121,7 +119,7 @@ export default function Savings() {
                           className="breakdown-slice"
                           style={{
                             width: `${percentOfTotal(bucket.current, entry.balance)}%`,
-                            background: SLICE_COLORS[index % SLICE_COLORS.length],
+                            background: CATEGORICAL[index % CATEGORICAL.length],
                           }}
                           title={`${bucket.name}: ${fmtMoney(bucket.current)}`}
                         />
@@ -131,7 +129,7 @@ export default function Savings() {
                     <div className="breakdown-legend">
                       {entry.buckets.map((bucket, index) => (
                         <span className="breakdown-key" key={`${bucket.source}-${bucket.id}`}>
-                          <i style={{ background: SLICE_COLORS[index % SLICE_COLORS.length] }} />
+                          <i style={{ background: CATEGORICAL[index % CATEGORICAL.length] }} />
                           {bucket.name} · {fmtMoney(bucket.current)}
                         </span>
                       ))}
@@ -191,12 +189,7 @@ export default function Savings() {
                             ? ` · suggests ${fmtMoney(bucket.suggestedMonthly)}/mo`
                             : " · funded"}
                         </span>
-                        <div className="progress-track" style={{ marginTop: 8 }}>
-                          <div
-                            className="progress-fill"
-                            style={{ width: `${Math.min(100, bucket.percent.toNumber())}%` }}
-                          />
-                        </div>
+                        <CharBar percent={bucket.percent.toNumber()} />
                       </div>
                       <div className="bill-amounts">
                         <span className="flow-amount">{fmtMoney(bucket.current)}</span>

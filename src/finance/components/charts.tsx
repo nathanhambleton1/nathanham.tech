@@ -1,7 +1,7 @@
 // Charts, ported from nexafi/charts.py (Plotly) to Recharts.
 //
-// Colours come from the site theme (see the constants below), so charts
-// follow the theme picker. One deliberate change from the Python:
+// Drawn like the rest of the terminal look: the month's accent and white on
+// black, with square corners. One deliberate change from the Python:
 //
 //  LABELS, NOT JUST HOVER. Plotly used textinfo="none", so slice identity
 //     was carried by colour alone and only a hover revealed it. Gold and pale
@@ -18,19 +18,16 @@ import type { ReactNode } from "react";
 import { fmtCompact, fmtMoney, type Decimal } from "../lib/money";
 import { fmtMonthShort, type ISODate } from "../lib/dates";
 
-// Theme-driven: every colour resolves from the site's CSS variables, so the
-// charts follow the theme picker along with the rest of the page. ("GOLD" is
-// the brand accent now; the name is kept so callers did not need to change.)
-export const GOLD = "hsl(var(--brand))";
-export const CHARCOAL = "hsl(var(--foreground) / 0.8)";
-const GRID = "hsl(var(--foreground) / 0.08)";
-const INK_MUTED = "hsl(var(--muted-foreground))";
+export const ACCENT = "var(--accent-month)";
+export const WHITE = "hsl(var(--foreground) / 0.8)";
+const GRID = "rgb(255 255 255 / 0.12)";
+const INK_MUTED = "rgb(255 255 255 / 0.6)";
 
-/** Brand first, then alternating foreground/brand tints so neighbours contrast. */
+/** Accent first, then alternating white and accent tints so neighbours contrast. */
 export const CATEGORICAL = [
-  "hsl(var(--brand))",
+  ACCENT,
   "hsl(var(--foreground) / 0.85)",
-  "hsl(var(--brand) / 0.45)",
+  "color-mix(in srgb, var(--accent-month) 45%, black)",
   "hsl(var(--foreground) / 0.4)",
   "hsl(var(--foreground) / 0.18)",
 ];
@@ -43,10 +40,9 @@ const AXIS = {
 } as const;
 
 const TOOLTIP_STYLE = {
-  backgroundColor: "hsl(var(--background) / 0.9)",
-  border: "1px solid hsl(var(--foreground) / 0.1)",
-  borderRadius: 12,
-  backdropFilter: "blur(16px)",
+  backgroundColor: "#000",
+  border: "1px solid rgb(255 255 255 / 0.3)",
+  borderRadius: 0,
   color: "hsl(var(--foreground))",
   fontSize: 12,
   padding: "8px 10px",
@@ -56,7 +52,7 @@ function tooltipProps(formatter: (value: number) => string) {
   return {
     contentStyle: TOOLTIP_STYLE,
     itemStyle: { color: "hsl(var(--foreground))" },
-    labelStyle: { color: "hsl(var(--muted-foreground))", marginBottom: 4 },
+    labelStyle: { color: "rgb(255 255 255 / 0.6)", marginBottom: 4 },
     formatter: (value: number | string) => formatter(Number(value)),
     cursor: { fill: "hsl(var(--foreground) / 0.04)" },
   };
@@ -133,7 +129,6 @@ export function SpendingDonut({ rows }: { rows: CategoryRow[] }) {
                 flex: "none",
                 width: 9,
                 height: 9,
-                borderRadius: 3,
                 background: CATEGORICAL[index % CATEGORICAL.length],
                 transform: "translateY(1px)",
               }}
@@ -144,7 +139,7 @@ export function SpendingDonut({ rows }: { rows: CategoryRow[] }) {
             <span className="amount" style={{ fontSize: 12 }}>
               {fmtMoney(row.value)}
             </span>
-            <span className="muted" style={{ fontSize: 10, width: 34, textAlign: "right" }}>
+            <span className="muted" style={{ fontSize: 11, width: 34, textAlign: "right" }}>
               {total > 0 ? `${Math.round((row.value / total) * 100)}%` : "—"}
             </span>
           </li>
@@ -194,12 +189,12 @@ export function IncomeSpendingChart({ points }: { points: SnapshotPoint[] }) {
           verticalAlign="top"
           align="left"
           height={28}
-          iconType="circle"
+          iconType="square"
           iconSize={8}
           wrapperStyle={{ fontSize: 11, color: INK_MUTED }}
         />
-        <Bar dataKey="Income" fill={CHARCOAL} radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
-        <Bar dataKey="Spending" fill={GOLD} radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+        <Bar dataKey="Income" fill={WHITE} maxBarSize={22} isAnimationActive={false} />
+        <Bar dataKey="Spending" fill={ACCENT} maxBarSize={22} isAnimationActive={false} />
       </BarChart>
     </ChartFrame>
   );
@@ -220,8 +215,8 @@ export function NetWorthChart({ points }: { points: SnapshotPoint[] }) {
       <AreaChart data={data} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
         <defs>
           <linearGradient id="fin-networth-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={GOLD} stopOpacity={0.18} />
-            <stop offset="100%" stopColor={GOLD} stopOpacity={0.02} />
+            <stop offset="0%" stopColor={ACCENT} stopOpacity={0.18} />
+            <stop offset="100%" stopColor={ACCENT} stopOpacity={0.02} />
           </linearGradient>
         </defs>
         <CartesianGrid stroke={GRID} vertical={false} />
@@ -229,9 +224,9 @@ export function NetWorthChart({ points }: { points: SnapshotPoint[] }) {
         <YAxis {...AXIS} width={58} tickFormatter={(value: number) => fmtCompact(value)} />
         <Tooltip {...tooltipProps(fmtMoney)} cursor={{ stroke: INK_MUTED, strokeDasharray: "3 3" }} />
         <Area
-          type="monotone"
+          type="linear"
           dataKey="Net worth"
-          stroke={GOLD}
+          stroke={ACCENT}
           strokeWidth={2}
           fill="url(#fin-networth-fill)"
           dot={false}
@@ -263,9 +258,9 @@ export function CashChart({ points }: { points: SnapshotPoint[] }) {
         <Line
           type="linear"
           dataKey="Liquid cash"
-          stroke={CHARCOAL}
+          stroke={WHITE}
           strokeWidth={2}
-          dot={{ r: 4, fill: GOLD, stroke: "hsl(var(--background))", strokeWidth: 2 }}
+          dot={{ r: 4, fill: ACCENT, stroke: "hsl(var(--background))", strokeWidth: 2 }}
           activeDot={{ r: 6, stroke: "hsl(var(--background))", strokeWidth: 2 }}
           isAnimationActive={false}
         />
@@ -314,16 +309,16 @@ export function InvestmentValueChart({ points }: { points: InvestmentPoint[] }) 
         <Line
           type="linear"
           dataKey="Market value"
-          stroke={GOLD}
+          stroke={ACCENT}
           strokeWidth={2}
-          dot={{ r: 4, fill: GOLD, stroke: "hsl(var(--background))", strokeWidth: 2 }}
+          dot={{ r: 4, fill: ACCENT, stroke: "hsl(var(--background))", strokeWidth: 2 }}
           activeDot={{ r: 6, stroke: "hsl(var(--background))", strokeWidth: 2 }}
           isAnimationActive={false}
         />
         <Line
           type="linear"
           dataKey="Cost basis"
-          stroke={CHARCOAL}
+          stroke={WHITE}
           strokeWidth={2}
           strokeDasharray="4 3"
           dot={false}

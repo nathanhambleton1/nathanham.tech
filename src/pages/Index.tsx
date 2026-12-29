@@ -164,10 +164,6 @@ const Index = () => {
     };
   }, [selectedSkill]);
 
-  useEffect(() => {
-    document.title = "Nathan Hambleton – Portfolio";
-  }, []);
-
   return (
     <div className="min-h-screen bg-black text-foreground">
       <WheelNavigation />

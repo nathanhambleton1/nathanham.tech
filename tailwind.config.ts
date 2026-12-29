@@ -7,7 +7,7 @@ export default {
 		"./components/**/*.{ts,tsx}",
 		"./app/**/*.{ts,tsx}",
 		"./src/**/*.{ts,tsx}",
-		"./drunk/**/*.{ts,tsx}",
+		"./games/**/*.{ts,tsx}",
 	],
 	prefix: "",
 	theme: {

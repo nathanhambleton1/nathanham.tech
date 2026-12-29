@@ -12,6 +12,17 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    // GitHub Pages opens public/tv and public/remote at /tv/ and /remote/.
+    // Vite would show the React app there, so point it at their index.html.
+    {
+      name: 'serve-public-pages',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          req.url = req.url?.replace(/^\/(tv|remote)\/(?=$|\?)/, '/$1/index.html');
+          next();
+        });
+      },
+    },
     // Serve the dev/public folder at /dev-static/* so it does not conflict
     // with the React app route at /dev. Use /dev-static for raw static assets.
     {

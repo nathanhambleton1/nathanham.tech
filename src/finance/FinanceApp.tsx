@@ -12,7 +12,9 @@
 // a month, keeping the bills current, knowing what the savings are for, and
 // seeing what happened.
 
+import { useLayoutEffect } from "react";
 import { Route, Routes } from "react-router-dom";
+import { MONTHS, currentMonthIndex } from "@/lib/months";
 import "./finance.css";
 
 import { FinanceAuthProvider } from "./context/FinanceAuth";
@@ -39,7 +41,20 @@ function AutoSync() {
   return null;
 }
 
+/** The month's accent, set on <html> so dialogs portalled into <body> get it too. */
+function useMonthAccent() {
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    style.setProperty("--accent-month", MONTHS[currentMonthIndex()].accent);
+    return () => {
+      style.removeProperty("--accent-month");
+    };
+  }, []);
+}
+
 export default function FinanceApp() {
+  useMonthAccent();
+
   return (
     <FinanceAuthProvider>
       <div className="finance-root">

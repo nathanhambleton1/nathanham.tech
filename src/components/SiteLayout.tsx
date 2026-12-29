@@ -3,8 +3,8 @@ import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
 import { UnlockProvider } from "./UnlockProvider";
 
-// Shared header + footer for the main site pages (portfolio, finance, 404).
-// The home page and the standalone apps (games, travel) fill the screen themselves
+// Shared header + footer for the main site pages (portfolio, 404).
+// The home page and the standalone apps (games, travel, finance) fill the screen themselves
 // and are mounted outside this layout in App.tsx.
 const SiteLayout = () => (
   <UnlockProvider>
