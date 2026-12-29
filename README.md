@@ -50,7 +50,7 @@ change with the month, along with the accent color and background; those are set
 in [`src/lib/months.ts`](src/lib/months.ts). Add `?month=1` to `?month=12` to the
 URL to preview a month.
 
-The tab icon is `public/icon.svg`, with PNG copies for browsers that need them.
+The tab icon is `public/favicon.svg`, with PNG copies for browsers that need them.
 
 ## License
 

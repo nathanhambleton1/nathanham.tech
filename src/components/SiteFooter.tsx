@@ -9,7 +9,7 @@ const SiteFooter = () => {
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 sm:grid-cols-2 md:grid-cols-4">
       <div className="sm:col-span-2 md:col-span-1">
         <Link to="/" className="flex items-center gap-3 font-semibold">
-          <img src="/icon.svg" alt="" className="h-8 w-8 rounded-lg" />
+          <img src="/favicon.svg" alt="" className="h-8 w-8 rounded-lg" />
           Nathan Hambleton
         </Link>
         <p className="mt-3 text-sm text-muted-foreground">
