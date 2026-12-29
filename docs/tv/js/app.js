@@ -320,7 +320,6 @@ function title(type, id) {
     if (mine.error === 'signed out') return signedOut();
     if (m.error) return el.replaceChildren(message('alert', 'Couldn’t load this title', 'Go back and try again.'));
     meta = m.value;
-    document.title = meta.name + ' · TV Home';
     state = (mine.value && mine.value[0] && mine.value[0].state) || null;
     if (state && meta.videos) {
       watched = TV.watched.decode(state.watched, meta.videos.map(v => v.id)) || {};
@@ -597,7 +596,6 @@ function route() {
   if (!S.key()) return;
   if (player) player.close();
   const [name, a = '', b = ''] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
-  document.title = 'TV Home';
   if (name !== 'search') bar.input.value = ''; else if (document.activeElement !== bar.input) bar.input.value = a;
   bar.search(name === 'search');
   bar.querySelectorAll('nav a').forEach(l => l.classList.toggle('on', l.dataset.to === name));
