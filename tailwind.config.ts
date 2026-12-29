@@ -68,6 +68,10 @@ export default {
 				sm: 'calc(var(--radius) - 4px)'
 			},
 			keyframes: {
+				caret: {
+					'0%, 49%': { opacity: '1' },
+					'50%, 100%': { opacity: '0' }
+				},
 				rise: {
 					from: { opacity: '0', transform: 'translateY(14px)' },
 					to: { opacity: '1', transform: 'translateY(0)' }
@@ -90,6 +94,7 @@ export default {
 				}
 			},
 			animation: {
+				caret: 'caret 1s step-end infinite',
 				rise: 'rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both',
 				'accordion-down': 'accordion-down 0.2s ease-out',
 				'accordion-up': 'accordion-up 0.2s ease-out',

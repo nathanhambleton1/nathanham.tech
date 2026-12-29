@@ -53,7 +53,7 @@ const SiteHeader = () => {
         >
           <Link to="/" className="flex items-center gap-3 font-semibold">
             <img
-              src="/logo.png"
+              src="/icon.svg"
               alt=""
               className={cn("rounded-lg transition-all duration-500", island ? "h-7 w-7" : "h-8 w-8")}
             />

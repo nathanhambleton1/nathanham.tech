@@ -1,6 +1,6 @@
 // Password prompt for locked sites (see `locked` in src/lib/sites.ts).
 //
-// Lives in SiteLayout so the home page cards, header and footer can all ask
+// Lives in SiteLayout so the header and footer can all ask
 // for the password *before* navigating into a locked site. Signing in here is
 // the same Supabase Auth sign-in the finance gate uses, so once it succeeds
 // the destination opens straight away. The gate inside each locked site stays

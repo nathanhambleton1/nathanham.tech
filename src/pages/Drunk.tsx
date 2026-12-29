@@ -51,12 +51,10 @@ const Drunk = () => {
     };
   }, []);
 
-  // Tab title + icon: Drunkopoly gets its own (matching the static share pages
-  // written by scripts/drunkopoly-share.cjs); the other games use the hub's.
+  // Tab title, plus Drunkopoly's own home screen icon (matching the static share
+  // pages written by scripts/drunkopoly-share.cjs).
   useEffect(() => {
-    const favicon = document.querySelector("link[rel='icon']");
     document.title = inDrunkopoly ? "Drunkopoly" : "Drinking Games";
-    favicon?.setAttribute("href", inDrunkopoly ? "/drunkopoly/favicon.png" : "/drunk_logo.png");
     let touch: HTMLLinkElement | null = null;
     if (inDrunkopoly) {
       touch = document.createElement("link");
@@ -66,7 +64,6 @@ const Drunk = () => {
     }
     return () => {
       document.title = DEFAULT_TITLE;
-      favicon?.setAttribute("href", "/logo.png");
       touch?.remove();
     };
   }, [inDrunkopoly]);

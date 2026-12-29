@@ -166,10 +166,6 @@ const Index = () => {
 
   useEffect(() => {
     document.title = "Nathan Hambleton – Portfolio";
-    const favicon = document.querySelector("link[rel='icon']");
-    if (favicon) {
-      favicon.setAttribute("href", "/logo.png");
-    }
   }, []);
 
   return (

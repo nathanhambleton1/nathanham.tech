@@ -6,7 +6,7 @@ import TravelApp from "../travel/TravelApp";
 // unmount), matching the pattern used by Drunk.tsx.
 const Travel = () => {
   useEffect(() => {
-    document.title = "Our Travels";
+    document.title = "Travel";
     return () => {
       document.title = DEFAULT_TITLE;
     };

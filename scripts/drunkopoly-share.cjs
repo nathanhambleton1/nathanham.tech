@@ -1,7 +1,7 @@
 // GitHub Pages serves one static index.html for the whole SPA, so link
 // previews (iMessage, Slack, etc. don't run JS) always show the portfolio's
 // title and image. This writes real HTML entry points for the Drunkopoly
-// routes with their own title, favicon and share image. The React app still
+// routes with their own title, home screen icon and share image. The React app still
 // boots from them exactly as it does from index.html.
 const fs = require('fs');
 const path = require('path');
@@ -30,7 +30,8 @@ function headFor({ route, title }) {
     `<title>${t}</title>`,
     `<meta name="description" content="${d}" />`,
     `<meta name="theme-color" content="#000000" />`,
-    `<link rel="icon" type="image/png" href="/drunkopoly/favicon.png" />`,
+    `<link rel="icon" type="image/png" sizes="32x32" href="/icon.png" />`,
+    `<link rel="icon" type="image/svg+xml" href="/icon.svg" />`,
     `<link rel="apple-touch-icon" href="/drunkopoly/apple-touch-icon.png" />`,
     `<meta property="og:site_name" content="Drunkopoly" />`,
     `<meta property="og:title" content="${t}" />`,
