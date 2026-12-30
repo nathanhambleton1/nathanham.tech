@@ -153,6 +153,8 @@ test('Finder has segmented filters, era/taste menus, featured card, three-column
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children=children; }
     remove() {}
+    setAttribute(k,v) { this.props[k]=v; }
+    style={};
   }
   const h=(tag, props, ...kids)=>{ const el=new E(tag,props); for(const k of kids.flat(3)) if(k||k===0)el.append(k); return el; };
   const icon=name=>h('icon',{},name);
@@ -165,14 +167,14 @@ test('Finder has segmented filters, era/taste menus, featured card, three-column
     load(answers,_,done){calls++;lastAnswers=answers;queueMicrotask(()=>done(null,{pool:[item(1)],note:''}));},
     draw(){return Array.from({length:13},(_,i)=>item(i+draws++));}};
   const app=load('app.js'), code=app.slice(app.indexOf('function finder()'),app.indexOf('// ---- Settings ----'));
-  const ctx=vm.createContext({ h,icon,button,TV:{finder:F,length:()=> '1h 30m'},S:{watching:()=>[],poster:x=>x,background:()=> 'https://test.invalid/art'},
-    enc:encodeURIComponent,web:x=>/^https:/.test(x||'')?x:'',picture:()=>h('div.art'),backdrop:()=>{},message:(...x)=>h('p',{},x) });
+  const ctx=vm.createContext({ h,icon,button,TV:{finder:F,favorites:{contains:()=>false},length:()=> '1h 30m'},S:{watching:()=>[],poster:x=>x,background:()=> 'https://test.invalid/art'},
+    enc:encodeURIComponent,web:x=>/^https:/.test(x||'')?x:'',picture:()=>h('div.art'),backdrop:()=>{},tint:()=>{},names:new Map(),message:(...x)=>h('p',{},x) });
   const page=vm.runInContext(code+'\nfinder()',ctx).el;
   const shuffle=find(page,n=>n.tag.includes('finder-shuffle')&&n.tag.startsWith('button'));
   assert.ok(shuffle.disabled);
   await new Promise(setImmediate);
   assert.ok(!shuffle.disabled);
-  assert.ok(find(page,n=>n.tag==='div.finder-segment'));
+  assert.ok(find(page,n=>n.tag.startsWith('div.finder-segment')));
   assert.ok(find(page,n=>n.tag==='select'&&n.props['aria-label']==='Release date'));
   assert.ok(find(page,n=>n.tag==='article.finder-hero'));
   assert.equal(find(page,n=>n.tag==='div.finder-grid').children.length,12);

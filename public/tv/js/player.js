@@ -1,7 +1,7 @@
 // The player: finds a version that works here, and the controls over it. If one won't play,
 // it moves on to the next. Follows the Samsung app's player.js.
 import { h, icon, round, button, spinner, picture, toast, sheet, versionRow, web } from './dom.js';
-import { Engine } from './engine.js';
+import { Engine, warm } from './engine.js';
 
 const S = TV.stremio, P = TV.prefs, FINISHED = S.FINISHED;
 
@@ -111,6 +111,12 @@ export function titleLoading(want) {
   return { backdrop, heading, episode };
 }
 
+// Where captions go, in pixels: just inside the bottom of the picture, or above `controls`.
+export function captionBox(width, height, videoWidth, videoHeight, controls) {
+  const w = videoWidth || 16, t = videoHeight || 9, scale = Math.min(width / w, height / t), tall = t * scale;
+  return { bottom: Math.round(Math.max((height - tall) / 2 + tall * 0.05, controls)), size: Math.round(Math.max(16, Math.min(40, w * scale * 0.028))) };
+}
+
 const START_STAGES = ['Finding a source', 'Connecting', 'Loading video', 'Starting'];
 const STAGE_STARTS = [0, 0.1, 0.45, 0.8, 0.97];
 const STAGE_PACE = [2000, 5000, 3000, 1500];
@@ -134,6 +140,7 @@ export class Player {
     this.duration = 0;
     this.state = 'loading';
     this.silent = [];
+    if (want.live) warm(want);
     this.build();
     const mine = this.session;
     options.find((list, why) => {
@@ -191,7 +198,7 @@ export class Player {
     this.tracks = round('captions', 'Audio and Subtitles', () => this.pickTracks());
     this.el = h('div.player.busy' + (live ? '.live' : ''), { role: 'region', 'aria-label': 'Player' }, v, this.subs, this.loading, this.spin,
       h('div.top', null, round('left', 'Back', () => this.leave()), this.name),
-      h('div.bottom', null, !live && this.track, h('div.controls', null,
+      this.bar = h('div.bottom', null, !live && this.track, h('div.controls', null,
         this.playButton, !live && round('back', `Back ${skip} seconds`, () => this.skip(-skip), skip), !live && round('forward', `Forward ${skip} seconds`, () => this.skip(skip), skip),
         this.sound, this.level, live ? h('span.tag.live', null, 'LIVE') : this.time, h('span.space'),
         !live && this.next, !live && this.tracks, round('versions', live ? 'Channels' : 'Versions', () => this.pickVersion()), pip, this.full)));
@@ -223,6 +230,7 @@ export class Player {
     on(v, 'webkitpresentationmodechanged', () => {
       if (v.webkitPresentationMode) this.setNativeFullscreen(v.webkitPresentationMode === 'fullscreen');
     });
+    on(window, 'resize', () => this.placeSubs());
     on(window, 'pagehide', () => this.keep());
     on(document, 'visibilitychange', () => { if (document.hidden) this.save(); });
     this.timer = setInterval(() => this.tick(), 250);
@@ -289,6 +297,8 @@ export class Player {
     }
     this.url = url;
     this.setStartStage(1, this.trouble ? 'Trying another source' : 'Connecting');
+    // Asked for while the video loads, so captions are there from the first line.
+    const written = want.live ? null : new Promise(r => TV.streams.subtitles(want, option, r));
     const failed = why => {
       if (over()) return;
       console.info('[tv] moved on:', why && why.message);
@@ -307,7 +317,7 @@ export class Player {
     let limit;
     try {
       const open = async () => {
-        await engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live });
+        await engine.open(url, { start: at, language: P.get('audioLanguage'), live: want.live, probe: option.probe && Date.now() - option.probe.at < 300000 ? option.probe : null });
         if (over()) return;
         // Reject short service notice clips before playing them.
         if (!want.live && want.minutes > 15 && engine.duration && engine.duration < want.minutes * 60 * 0.3) {
@@ -334,11 +344,13 @@ export class Player {
     this.show();
     if (want.live) { if (!this.video.paused) TV.sports.worked(option, true); return; }
     TV.streams.remember(want.videoId, option, true);
-    TV.streams.subtitles(want, option, list => {
+    written.then(list => {
       if (over()) return;
       this.external = list;
-      const code = P.get('subtitleLanguage'), match = P.get('subtitlesOn') && list.find(x => x.language.code === code);
-      if (match) this.setSubtitle(match);
+      // What was picked in this player carries over to the next version and episode.
+      const code = this.captions === undefined ? P.get('subtitlesOn') && P.get('subtitleLanguage') : this.captions;
+      const [match, ...spare] = code ? list.filter(x => x.language.code === code) : [];
+      if (match) this.setSubtitle(match, false, spare);
     });
   }
   // Nothing left to try: say why, and offer what can still be done.
@@ -347,6 +359,7 @@ export class Player {
     this.setSubtitle(null, true);
     if (this.engine) this.engine.close();
     this.state = 'over';
+    if (this.options && this.options.gaveUp) this.options.gaveUp();
     this.loading.hidden = false;
     this.el.classList.add('busy');
     this.spin.hidden = true;
@@ -428,10 +441,19 @@ export class Player {
   }
   show() {
     this.el.classList.remove('quiet');
+    this.placeSubs();
     clearTimeout(this.hiding);
     this.hiding = setTimeout(() => { if (this.state === 'playing' && !this.video.paused) this.hide(); }, 3000);
   }
-  hide() { this.el.classList.add('quiet'); }
+  hide() { this.el.classList.add('quiet'); this.placeSubs(); }
+  // Captions sit on the picture, not at the bottom of the screen: on an upright phone that's far
+  // below it, behind the browser's own bar. They move up for the controls when those are in the way.
+  placeSubs() {
+    if (!this.cues || !this.el.clientWidth) return;
+    const v = this.video, box = captionBox(this.el.clientWidth, this.el.clientHeight, v.videoWidth, v.videoHeight, this.el.classList.contains('quiet') ? 0 : this.bar.offsetHeight - 50);
+    this.subs.style.bottom = box.bottom + 'px';
+    this.subs.style.fontSize = box.size + 'px';
+  }
   key(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.over')) return;
     const by = P.get('skip'), k = e.key.length === 1 ? e.key.toLowerCase() : e.key, v = this.video;
@@ -462,9 +484,10 @@ export class Player {
     this.loaded.style.width = Math.min(100, end / d * 100) + '%';
     this.time.textContent = `${TV.clock(at)} / ${TV.clock(d)}`;
     this.track.setAttribute('aria-valuetext', TV.clock(at));
-    if (this.cues) { const t = this.cues.filter(c => c.from <= at && c.to > at).map(c => c.text).join('\n'); if (this.subs.textContent !== t) this.subs.textContent = t; }
+    if (this.cues) { this.placeSubs(); const t = this.cues.filter(c => c.from <= at && c.to > at).map(c => c.text).join('\n'); if (this.subs.textContent !== t) this.subs.textContent = t; }
     if (Date.now() - this.lastSave > 60000 && !v.paused) this.save();
     // Up Next comes in for the credits: the last 2.5% of an episode, 20 to 60 seconds.
+    if (d >= 300 && at > d - 180 && this.upNext()) this.findNext(this.upNext()).catch(() => {});
     const credits = d >= 300 && at > d - Math.min(60, Math.max(20, d * 0.025));
     if (!credits) this.dismissed = false;
     this.ending(credits && !this.dismissed && !!this.upNext());
@@ -514,6 +537,17 @@ export class Player {
     this.state = 'ended';
     count();
   }
+  episode(e) { return { ...this.want, videoId: e.id, episodeName: [S.episodeLabel(e.id), e.name || e.title].filter(Boolean).join('  ·  '), resume: 0 }; }
+  // Looked up in the last minutes of an episode, so the next one starts right away.
+  findNext(e) {
+    if (this.ahead && this.ahead.id === e.id) return this.ahead.list;
+    const ahead = this.ahead = { id: e.id };
+    return ahead.list = new Promise(r => TV.streams.find(this.episode(e), (error, list) => {
+      list = list || [];
+      if (list.length) TV.streams.address(list[0], () => {}); else if (this.ahead === ahead) this.ahead = null;
+      r(list);
+    }));
+  }
   nextEpisode() {
     const e = this.upNext();
     if (!e) return;
@@ -522,7 +556,7 @@ export class Player {
     this.ending(false);
     const mine = ++this.session;
     if (this.engine) this.engine.close();
-    this.want = { ...this.want, videoId: e.id, episodeName: [S.episodeLabel(e.id), e.name || e.title].filter(Boolean).join('  ·  '), resume: 0 };
+    this.want = this.episode(e);
     this.state = 'loading';
     this.duration = 0;
     this.silent = [];
@@ -530,9 +564,9 @@ export class Player {
     this.trouble = '';
     this.setSubtitle(null, true);
     this.announce('', 'Finding the next episode');
-    TV.streams.find(this.want, (error, list) => {
+    this.findNext(e).then(list => {
       if (mine !== this.session || this.gone) return;
-      this.versions = list || [];
+      this.versions = list;
       this.index = 0;
       this.exact = false;
       if (!this.versions.length) return this.give(this.versions.problem ? this.versions.problem + '.' : 'No versions of the next episode yet.');
@@ -541,7 +575,7 @@ export class Player {
   }
 
   // ---- Sound, subtitles and versions ----
-  setSubtitle(choice, quiet) {
+  setSubtitle(choice, quiet, spare = []) {
     const request = this.subtitleRequest = (this.subtitleRequest || 0) + 1;
     this.subtitle = choice;
     this.cues = null;
@@ -556,7 +590,9 @@ export class Player {
         // Load all timed cues into the actual video, including when the subtitle
         // download completes after entering fullscreen.
         this.nativeCaptions.setCues(cues);
-      } else {
+        this.placeSubs();
+      } else if (spare.length) this.setSubtitle(spare[0], quiet, spare.slice(1));
+      else {
         this.subtitle = null;
         if (!quiet) toast('Those subtitles couldn’t be loaded.');
       }
@@ -573,7 +609,7 @@ export class Player {
     }));
     const written = this.external.filter(x => (count[x.language.code] = (count[x.language.code] || 0) + 1) <= (x.language.code === code ? 6 : 1)).sort((a, b) => (b.language.code === code) - (a.language.code === code));
     const close = sheet('Audio and Subtitles', '', h('div.columns', null, h('div', null, h('h3', null, 'Audio'), sounds.length ? sounds : h('p.dim', null, 'The browser picks the sound for this one.')),
-      h('div', null, h('h3', null, 'Subtitles'), choice('Off', '', !this.subtitle, () => this.setSubtitle(null)), written.map(x => choice(x.language.name || 'Unknown', x.addon, this.subtitle === x, () => this.setSubtitle(x))))));
+      h('div', null, h('h3', null, 'Subtitles'), choice('Off', '', !this.subtitle, () => { this.captions = ''; this.setSubtitle(null); }), written.map(x => choice(x.language.name || 'Unknown', x.addon, this.subtitle === x, () => { this.captions = x.language.code; this.setSubtitle(x, false, this.external.filter(y => y !== x && y.language.code === x.language.code)); })))));
   }
   pickVersion() {
     if (!this.versions.length) return;

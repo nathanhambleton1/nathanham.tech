@@ -5,7 +5,7 @@ TV.finder = (function () {
   var PAGES = 6, NEW_PAGES = 3, POOL = 80; // 50 a page; shuffles draw from the best this many
   var KINDS = [['movie', 'Movies'], ['series', 'Shows'], ['either', 'Either']];
   var ERAS = [['any', 'Any time'], ['new', 'Brand new'], ['recent', 'Last few years'], ['tens', '2010s'], ['noughts', '2000s'], ['classic', 'Before 2000']];
-  var TASTES = [['popular', 'Popular right now'], ['acclaimed', 'Highly rated'], ['gems', 'Hidden gems']];
+  var TASTES = [['popular', 'Popular'], ['acclaimed', 'Highly rated'], ['gems', 'Hidden gems']];
   var GENRES = ['Action', 'Comedy', 'Drama', 'Thriller', 'Horror', 'Sci-Fi', 'Crime', 'Romance', 'Mystery', 'Adventure', 'Fantasy', 'Animation', 'Family',
     'Documentary', 'Biography', 'History', 'War', 'Sport', 'Western'];
 

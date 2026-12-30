@@ -147,7 +147,7 @@ test('settings shows only missing suggestions, adds from button, and removes the
   const settings = file.slice(file.indexOf('function settings()'), file.indexOf('// ---- The bar at the top'));
   const page = vm.runInNewContext(settings + '\nsettings()', {
     TV: { prefs: { languages: [], get: () => false }, streams: { clean: s => s } },
-    S: h.S, h: element, add, button, spinner: () => element('span'), toast: () => {}, backdrop: () => {}, home: null
+    S: h.S, h: element, add, button, spinner: () => element('span'), icon: () => element('span'), toast: () => {}, backdrop: () => {}, forget: () => {}, home: null
   }).el;
   assert.ok(!text(page).includes('Suggested add-ons'));
   await wait();

@@ -34,16 +34,17 @@ TV.text = function (url, done) { TV.request('GET', url, null, 20000, done); };
 // No Content-Type header: a plain-text body needs no CORS preflight, and Stremio reads it the same.
 TV.post = function (url, body, done) { TV.request('POST', url, JSON.stringify(body), 20000, parsed(done)); };
 
-// Whether a link answers at all: done(status, type), 0 if not. Stops at the headers, since a live
+// Whether a link answers at all: done(status, type, timed out), 0 if not. Stops at the headers, since a live
 // stream's body never ends.
 TV.answers = function (url, timeout, done) {
   var x = new XMLHttpRequest(), over = false;
-  function end(status, type) { if (!over) { over = true; try { x.abort(); } catch (e) {} done(status, type || ''); } }
+  function end(status, type, late) { if (!over) { over = true; try { x.abort(); } catch (e) {} done(status, type || '', !!late, x.responseURL || ''); } }
   try {
     x.open('GET', url);
     x.timeout = timeout;
     x.onreadystatechange = function () { if (x.readyState >= 2) end(x.status, x.status ? x.getResponseHeader('Content-Type') : ''); };
-    x.onerror = x.ontimeout = function () { end(0); };
+    x.onerror = function () { end(0); };
+    x.ontimeout = function () { end(0, '', true); };
     x.send();
   } catch (e) { end(0); }
 };

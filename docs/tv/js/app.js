@@ -2,6 +2,8 @@
 // and Settings. Each has an address after the #, so Back and reloading work.
 import { h, add, icon, button, round, spinner, picture, web, toast, sheet, versionRow, go, enc } from './dom.js';
 import { Player } from './player.js';
+import { warm } from './engine.js';
+import { cast } from './cast.js';
 
 const S = TV.stremio, view = document.getElementById('view'), bar = document.getElementById('bar'), glow = document.getElementById('glow');
 const call = (f, ...args) => new Promise(r => f(...args, (error, value) => r({ error, value }))); // done(error, value) as a promise
@@ -17,12 +19,30 @@ function backdrop(url) {
 // The color of the very top edge. A phone paints the strip around its clock and Dynamic Island
 // itself, in the page's color, so the page starts in a color from the artwork there.
 const PLAIN = '#08090c', theme = document.querySelector('meta[name=theme-color]');
-let edge = PLAIN, tinted = '';
+let edge = PLAIN, tinted = '', top = PLAIN, painted = '';
 function paintTop(color) {
+  top = color;
   document.documentElement.style.setProperty('--top', color);
+  paintEdges();
+}
+// Past the ends of the page a phone shows the page's own color, at the bottom as well as the top.
+// So it's the artwork's color only at the very top, and has faded to the usual dark by the time
+// the artwork has scrolled away or the bottom comes up.
+function paintEdges() {
+  const room = document.documentElement.scrollHeight - innerHeight, far = room > 0 ? Math.min(1, Math.max(0, scrollY) / Math.min(room, innerHeight * 0.4)) : 0;
+  const part = (c, i) => parseInt(c.substr(1 + i * 2, 2), 16);
+  const color = player ? '#000000' : '#' + [0, 1, 2].map(i => Math.round(part(top, i) + (part(PLAIN, i) - part(top, i)) * far).toString(16).padStart(2, '0')).join('');
+  if (color === painted) return;
+  painted = color;
+  document.documentElement.style.setProperty('--edges', color);
   theme.content = color;
 }
-function tint(url, strength = 0.42) {
+// `deep` takes just that much of the picture's height, from where it meets the top of the page and
+// as it's cropped there, so the two run together.
+function tint(urls, strength = 0.42, deep = 0) {
+  // The next is tried when one can't be read. Newer titles' pictures are passed on to a second
+  // server in a way that keeps a page from reading them, but asked directly it allows it.
+  const [url, ...others] = [...new Set([urls].flat().filter(web).flatMap(u => [u, u.replace('//images.metahub.space/', '//live.metahub.space/')]))];
   tinted = url;
   if (!web(url)) return paintTop(edge = PLAIN);
   const img = new Image();
@@ -33,12 +53,15 @@ function tint(url, strength = 0.42) {
       const c = document.createElement('canvas'), x = c.getContext('2d');
       c.width = c.height = 1;
       x.imageSmoothingQuality = 'high';
-      x.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight / 3, 0, 0, 1, 1);
+      const W = img.naturalWidth, H = img.naturalHeight, box = deep && document.querySelector('.hero-art');
+      const wide = box && box.clientHeight ? Math.min(W, H * box.clientWidth / box.clientHeight) : W;
+      x.drawImage(img, (W - wide) / 2, 0, wide, H * (deep || 1 / 3), 0, 0, 1, 1);
       const p = x.getImageData(0, 0, 1, 1).data;
       edge = '#' + [8, 9, 12].map((b, i) => Math.round(b + (p[i] - b) * strength).toString(16).padStart(2, '0')).join('');
     } catch (e) { edge = PLAIN; }
     if (!player) paintTop(edge);
   };
+  img.onerror = () => { if (tinted === url) tint(others, strength, deep); };
   img.src = url;
 }
 
@@ -77,7 +100,7 @@ function signIn() {
 }
 function signedOut() {
   S.signOut();
-  home = null;
+  forget();
   toast('Stremio signed this browser out. Sign in again to keep watching.');
   start();
 }
@@ -92,6 +115,7 @@ function shelf(title, cls = '') {
     fill(cards) { el.hidden = !cards.length; strip.replaceChildren(...cards); } };
 }
 function card(c) {
+  names.set(c.id, c.name);
   const box = picture(c.wide ? [c.image, S.background(c.id)] : [c.image, /^tt/.test(c.id) && poster(c.id)], c.name);
   if (c.progress) box.append(h('div.meter', null, h('i', { style: `width:${Math.round(c.progress * 100)}%` })));
   if (c.rating) box.append(h('span.rating', null, '★ ' + c.rating.toFixed(1)));
@@ -215,10 +239,25 @@ function addAddon(added) {
 }
 
 // ---- A title ----
+// Versions already looked up, kept for ten minutes so coming back to a page is instant.
+const looked = new Map();
+function forget() { looked.clear(); home = null; } // the account or its add-ons changed
+const names = new Map(); // id -> name, from the cards, to open a page with
+// Someone in the cast, as on the iPhone: a portrait, their name and their part.
+function castCard(p) {
+  const photo = picture(p.photo, ''), initials = p.name.split(/\s+/).slice(0, 2).map(x => x[0]).join('');
+  photo.prepend(h('span.initials', { 'aria-hidden': 'true' }, initials));
+  return h('div.person', { role: 'listitem' }, photo, h('b', null, p.name), p.role && h('small', null, p.role));
+}
 function title(type, id) {
-  const series = type === 'series', el = h('div.title.loading', null, spinner()), found = {};
-  let meta, state = null, watched = {}, season = 0, gone = false;
+  const series = type === 'series', el = h('div.title'), found = {};
+  let meta, state = null, watched = {}, season = 0, gone = false, tab = 'episodes', wide = false, earlier = false;
   const FINISHED = S.FINISHED;
+  const small = S.background(id), large = S.background(id, true);
+  // The small picture is usually here already from the card, and shows until the large one is.
+  const art = h('div.hero-art', { style: `background-image:url("${large}"),url("${small}")` });
+  const people = h('div.cast', { role: 'list', 'aria-label': 'Cast', 'aria-busy': 'true' }, Array.from({ length: 8 }, () => h('div.person.ghost', { 'aria-hidden': 'true' }, h('div.art'), h('i'), h('i'))));
+  const castBox = h('section.cast-box', null, !series && h('h2', null, 'Cast'), people);
   function resumeAt(video) {
     if (!state || !(state.duration > 0) || (state.video_id && state.video_id !== video)) return 0;
     const p = state.timeOffset / state.duration;
@@ -232,26 +271,38 @@ function title(type, id) {
     const done = !resumeAt(at.id) && (watched[at.id] || (!(state.timeOffset > 0) && state.timesWatched > 0));
     return done ? S.nextEpisode(at.id, all) || at : at;
   }
-  const want = v => ({ type, id, videoId: v.id, name: meta.name, title: meta.name, poster: meta.poster, logo: meta.logo, videos: meta.videos, image: web(meta.background) || S.background(id, true),
+  const want = v => ({ type, id, videoId: v.id, name: meta.name, title: meta.name, poster: meta.poster, logo: meta.logo, videos: meta.videos, image: web(meta.background) || large,
     episodeName: series ? [S.episodeLabel(v.id), v.name || v.title].filter(Boolean).join('  ·  ') : '', minutes: TV.minutes(meta.runtime) || parseInt(meta.runtime, 10) || 0 });
   // Looked up once per video and kept while the page is open.
   function versions(v) {
-    return found[v.id] = found[v.id] || call(TV.streams.find, want(v)).then(({ error, value }) => {
+    if (found[v.id]) return found[v.id];
+    const key = v.id + '|' + TV.prefs.get('quality'), old = looked.get(key);
+    if (old && Date.now() - old.at < 600000) return found[v.id] = old.versions;
+    const versions = found[v.id] = call(TV.streams.find, want(v)).then(({ error, value }) => {
       const list = value || [];
-      if (!list.length) delete found[v.id];
+      if (!list.length) { delete found[v.id]; looked.delete(key); }
       return { list, elsewhere: list.elsewhere || [], why: list.problem ? list.problem + '.' : error === 'none' ? 'None of your Stremio add-ons have videos for this.' : error ? 'Couldn’t reach your add-ons.' : 'No versions a browser can play yet.' };
     });
+    looked.set(key, { at: Date.now(), versions });
+    return versions;
+  }
+  // As on the iPhone: once you've stopped on a page, its best version is got ready to play.
+  let readying;
+  function ready(option) {
+    clearTimeout(readying);
+    readying = setTimeout(() => { if (!gone && !player) TV.streams.address(option, url => { if (url && !gone) warm(option); }); }, 700);
   }
   function start(v, { over = false, index = 0 } = {}) {
     play({ ...want(v), resume: over ? 0 : resumeAt(v.id) }, {
       index,
       find: done => versions(v).then(r => done(r.list, r.why)),
+      gaveUp() { looked.clear(); delete found[v.id]; }, // look afresh next time
       changed(video, position, duration) {
         const done = position > duration * FINISHED;
         state = { ...state, video_id: video, duration: duration * 1000, timeOffset: done ? 0 : position * 1000 };
         if (done) { watched[video] = true; state.timesWatched = (state.timesWatched || 0) + 1; }
       },
-      closed() { if (!gone) draw(); },
+      closed() { if (!gone) { season = 0; draw(); } },
     });
   }
   async function list(v) {
@@ -263,73 +314,154 @@ function title(type, id) {
   function trailer(key) {
     sheet('Trailer', meta.name, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${key}?autoplay=1`, allow: 'autoplay; fullscreen; encrypted-media', allowfullscreen: true, title: 'Trailer', referrerpolicy: 'strict-origin' }), '.video');
   }
-  function episodes() {
-    const now = new Date().toISOString(), next = upTo();
-    return h('div.episodes', null, S.episodes(meta.videos).filter(v => v.season === season).map(v => {
-      const out = v.released && v.released <= now, r = resumeAt(v.id), box = picture([v.thumbnail, S.background(id)], '');
-      if (r) box.append(h('div.meter', null, h('i', { style: `width:${Math.round(r * 100000 / state.duration)}%` })));
-      if (watched[v.id]) box.append(h('span.seen', { title: 'Watched' }, icon('check')));
-      const when = new Date(v.released || '');
-      return h('button.episode' + (v.id === next.id ? '.next' : '') + (out ? '' : '.later'), { type: 'button', onclick: () => out ? start(v) : toast('This episode isn’t out yet.') }, box,
-        h('div', null, h('b', null, `${v.episode || v.number}. ${v.name || v.title || 'Episode'}`),
-          h('small', null, r ? TV.remaining(state.duration / 1000 - r) : isNaN(when) ? 'Not out yet' : (out ? '' : 'Coming ') + when.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })),
-          h('p', null, v.overview || v.description || '')));
-    }));
+  // What's needed now and then: starting over, and picking a version by hand.
+  function more(v) {
+    const about = h('small', null, 'Looking for versions');
+    const row = (name, text, detail, pick) => h('button.choice.option', { type: 'button', onclick: () => { close(); pick(); } }, icon(name), h('span', null, text, detail));
+    const close = sheet('More', series ? S.episodeLabel(v.id) + '  ·  ' + (v.name || v.title || '') : meta.name, [
+      row('restart', 'Start over', h('small', null, 'Play from the beginning'), () => start(v, { over: true })),
+      row('versions', 'Choose a version', about, () => list(v))], '.small');
+    versions(v).then(r => { about.textContent = r.list.length ? 'Now: ' + TV.streams.summary(r.list[0]) : r.why; });
+  }
+
+  // ---- Seasons and episodes ----
+  const inSeason = n => S.episodes(meta.videos).filter(v => v.season === n);
+  const isOut = v => !!v.released && v.released <= new Date().toISOString();
+  function seenIn(n) {
+    const all = inSeason(n), out = all.filter(isOut), seen = out.filter(v => watched[v.id]).length;
+    return { all, out, seen, done: out.length > 0 && seen === out.length };
+  }
+  function pickSeason(seasons, show) {
+    const close = sheet('Seasons', meta.name, seasons.map(n => {
+      const { all, out, seen, done } = seenIn(n), year = new Date(all[0].released || '').getFullYear();
+      return h('button.choice' + (n === season ? '.on' : ''), { type: 'button', 'aria-current': n === season && 'true', onclick: () => { close(); show(n); } },
+        h('span', null, 'Season ' + n, h('small', null, [year || '', all.length + (all.length === 1 ? ' episode' : ' episodes')].filter(Boolean).join(', '))),
+        done ? icon('check') : seen > 0 && h('small', null, `${seen} of ${out.length} watched`));
+    }), '.small');
+    const on = document.querySelector('.over .choice.on');
+    if (on) on.scrollIntoView({ block: 'center' });
+  }
+  function episode(v, next) {
+    const out = isOut(v), r = resumeAt(v.id), box = picture([v.thumbnail, small], ''), when = new Date(v.released || '');
+    if (r) box.append(h('div.meter', null, h('i', { style: `width:${Math.round(r * 100000 / state.duration)}%` })));
+    if (watched[v.id]) box.append(h('span.seen', { title: 'Watched' }, icon('check')));
+    return h('button.episode' + (v.id === next.id ? '.next' : '') + (out ? '' : '.later'), { type: 'button', onclick: () => out ? start(v) : toast('This episode isn’t out yet.') }, box,
+      h('div', null, h('b', null, `${v.episode || v.number}. ${v.name || v.title || 'Episode'}`),
+        h('small', null, r ? TV.remaining(state.duration / 1000 - r) : isNaN(when) ? 'Not out yet' : (out ? '' : 'Coming ') + when.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })),
+        h('p', null, v.overview || v.description || '')));
+  }
+  function episodes(seasons, show) {
+    const next = upTo(), { all, out, seen } = seenIn(season), at = all.findIndex(v => v.id === next.id);
+    // Far into a season, the ones you've been through fold away above the one you're up to.
+    const fold = !earlier && at > 7 ? at - 1 : 0;
+    return h('div', null,
+      h('div.season-bar', null,
+        seasons.length > 1 ? h('button.season', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => pickSeason(seasons, show) }, h('span', null, 'Season ' + season), icon('down')) : h('h2', null, 'Season ' + season),
+        h('span.dim', null, seen ? `${seen} of ${out.length} watched` : all.length + (all.length === 1 ? ' episode' : ' episodes'))),
+      seasons.length > 1 && h('div.chips.seasons', null, seasons.map(n => h('button.chip' + (n === season ? '.on' : ''), { type: 'button', 'aria-pressed': String(n === season), onclick: () => show(n) }, 'Season ' + n))),
+      fold > 0 && h('button.earlier', { type: 'button', onclick: () => { earlier = true; show(season); } }, `Show ${fold} earlier episodes`),
+      h('div.episodes', null, all.slice(fold).map(v => episode(v, next))));
+  }
+
+  // ---- The page ----
+  function logoFor(url, name) {
+    const heading = h('h1', null, name);
+    if (!web(url)) return heading;
+    const logo = h('img.title-logo', { alt: name });
+    logo.onload = () => heading.replaceChildren(logo);
+    logo.src = url;
+    if (logo.complete && logo.naturalWidth) heading.replaceChildren(logo);
+    return heading;
+  }
+  // The page's shape, with its artwork and name, while the details come in.
+  function waiting() {
+    el.setAttribute('aria-busy', 'true');
+    el.replaceChildren(art, h('div.title-text', null, logoFor(/^tt/.test(id) && `https://images.metahub.space/logo/medium/${id}/img`, names.get(id) || ''),
+      h('i.line-ghost.short'), h('i.line-ghost.play-ghost'), h('i.line-ghost'), h('i.line-ghost'), h('i.line-ghost.short')));
   }
   function draw() {
-    const v = upTo(), at = v ? resumeAt(v.id) : 0, key = TV.trailer.find(meta), pick = h('p.pick', null, spinner(), 'Finding the best version');
-    const names = (x, n) => [x || []].flat().slice(0, n).join(', ');
+    const v = upTo(), at = v ? resumeAt(v.id) : 0, key = TV.trailer.find(meta), problem = h('div.pick', { hidden: true });
+    const few = (x, n) => [x || []].flat().slice(0, n).join(', ');
     const seasons = series ? [...new Set(S.episodes(meta.videos).map(e => e.season))] : [];
     if (!season && v) season = v.season;
-    const heading = h('h1', null, meta.name);
-    if (web(meta.logo)) {
-      const logo = h('img.title-logo', { alt: meta.name });
-      logo.onload = () => heading.replaceChildren(logo);
-      logo.src = meta.logo;
-    }
-    const facts = [TV.years(meta), series ? seasons.length && `${seasons.length} Season${seasons.length === 1 ? '' : 's'}` : TV.length(TV.minutes(meta.runtime)), names(meta.genres || meta.genre, 3), meta.imdbRating && '★ ' + meta.imdbRating].filter(Boolean);
-    const heart = round('heart', '', () => { TV.favorites.toggle({ id, type, name: meta.name, poster: meta.poster }); mark(); });
-    const mark = () => { const on = TV.favorites.contains(id), say = on ? 'Remove from Favorites' : 'Add to Favorites'; heart.replaceChildren(icon(on ? 'hearted' : 'heart')); heart.classList.toggle('hearted', on); heart.title = say; heart.setAttribute('aria-label', say); };
+    const done = v && !at && (series ? watched[v.id] : state && (state.flaggedWatched || state.timesWatched > 0));
+    const facts = [TV.years(meta), series ? seasons.length && `${seasons.length} Season${seasons.length === 1 ? '' : 's'}` : TV.length(TV.minutes(meta.runtime)), few(meta.genres || meta.genre, 2), meta.imdbRating && '★ ' + meta.imdbRating].filter(Boolean);
+    const act = (name, label, onclick) => h('button.act', { type: 'button', onclick }, icon(name), h('span', null, label));
+    const heart = act('heart', 'Favorite', () => { TV.favorites.toggle({ id, type, name: meta.name, poster: meta.poster }); mark(); });
+    const mark = () => { const on = TV.favorites.contains(id); heart.firstChild.replaceWith(icon(on ? 'hearted' : 'heart')); heart.classList.toggle('hearted', on); heart.setAttribute('aria-pressed', String(on)); };
     mark();
-    const done = v && (series ? watched[v.id] : state && (state.flaggedWatched || state.timesWatched > 0));
-    let guide = null;
-    const showSeason = n => { season = n; const fresh = make(); guide.replaceWith(fresh); guide = fresh; };
-    const make = () => h('div', null, seasons.length > 1 && h('div.chips', null, seasons.map(n => h('button.chip' + (n === season ? '.on' : ''), { type: 'button', onclick: () => showSeason(n) }, 'Season ' + n))), episodes());
-    el.className = 'title';
-    el.replaceChildren(
-      h('div.hero-art', { style: `background-image:url("${S.background(id, true)}")` }),
-      h('div.title-text', null, heading, h('p.facts', null, facts.join('   ·   ')), h('p.plot', null, meta.description || ''),
-        h('p.credits', null, names(meta.cast, 4) && 'Starring ' + names(meta.cast, 4), !series && names(meta.director, 2) && h('span', null, 'Directed by ' + names(meta.director, 2))),
-        v ? h('div.buttons', null, button('play', (at ? 'Resume' : 'Play') + (series ? ' ' + S.episodeLabel(v.id) : ''), () => start(v), '.main'),
-          at > 0 && button('restart', 'Start Over', () => start(v, { over: true })), button('versions', 'Versions', () => list(v)), key && button('trailer', 'Trailer', () => trailer(key)), heart)
-          : h('div.buttons', null, heart),
-        at ? h('p.far', null, h('span.meter', null, h('i', { style: `width:${Math.round(at * 100000 / state.duration)}%` })), TV.remaining(state.duration / 1000 - at)) : done && h('p.far', null, icon('check'), 'Watched'),
-        v ? pick : h('p.pick', null, 'No episodes listed yet.')),
-      ...(series && v ? [guide = make()] : []));
+    // One button says it all: what plays, how much is left, and how far in you are.
+    const main = v && h('button.play', { type: 'button', onclick: () => start(v) }, at > 0 && h('i.play-far', { style: `width:${Math.round(at * 100000 / state.duration)}%` }), icon('play'),
+      h('span', null, (at ? 'Resume' : done ? 'Play again' : 'Play') + (series ? ' ' + S.episodeLabel(v.id) : '')), at > 0 && h('small', null, TV.remaining(state.duration / 1000 - at)));
+    const plot = h('p.plot' + (wide ? '.open' : ''), null, meta.description || '');
+    const unfold = h('button.unfold', { type: 'button', hidden: true, onclick: () => { wide = true; plot.classList.add('open'); unfold.hidden = true; } }, 'Read more');
+    const credits = h('p.credits', null, few(meta.cast, 4) && 'Starring ' + few(meta.cast, 4), !series && few(meta.director, 2) && h('span', null, 'Directed by ' + few(meta.director, 2)));
+    let below = castBox;
+    if (series && v) {
+      const pane = h('div.pane'), tabs = [['episodes', 'Episodes'], ...(/^tt/.test(id) ? [['cast', 'Cast']] : [])].map(([name, words]) => h('button.tab', { type: 'button', 'data-tab': name, onclick: () => { tab = name; fill(); } }, words));
+      const showSeason = n => { season = n; fill(); };
+      const fill = () => {
+        tabs.forEach(t => { t.classList.toggle('on', t.dataset.tab === tab); t.setAttribute('aria-pressed', String(t.dataset.tab === tab)); });
+        pane.replaceChildren(tab === 'cast' ? castBox : episodes(seasons, showSeason));
+        const chip = pane.querySelector('.chip.on');
+        if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - chip.parentElement.offsetLeft - 60;
+      };
+      fill();
+      below = h('section.show', null, h('div.tabs', null, tabs), pane);
+    }
+    el.removeAttribute('aria-busy');
+    el.replaceChildren(art, h('div.title-text', null, logoFor(meta.logo, meta.name),
+      h('p.facts', null, facts.map(f => h('span', null, f)), done && h('span.watched', null, icon('check'), 'Watched')),
+      h('div.actions', null, main, h('div.acts', null, heart, key && act('trailer', 'Trailer', () => trailer(key)), v && (at > 0 ? act('more', 'More', () => more(v)) : act('versions', 'Versions', () => list(v))))),
+      problem, h('div', null, plot, unfold), credits), below);
+    if (!v) { problem.hidden = false; problem.textContent = 'No episodes listed yet.'; }
+    unfold.hidden = wide || plot.scrollHeight <= plot.clientHeight + 2;
     if (v) versions(v).then(async r => {
-      if (r.list.length) return pick.replaceChildren(TV.streams.summary(r.list[0]));
-      const { value } = await call(S.addons), ready = !value || setUp(value), others = r.elsewhere;
-      pick.replaceChildren(ready ? r.why : 'To play this here, add an add-on with videos to your Stremio account.',
-        !ready && h('span.buttons', null, button('link', 'Add an Add-on', () => addAddon())),
-        others.length > 0 && h('span.watch-on', null, h('b', null, 'Watch it on'), h('span.buttons', null, others.slice(0, 6).map(x => h('a.pill', { href: x.url, target: '_blank', rel: 'noopener', title: x.about }, icon('out'), h('span', null, x.name))))));
+      if (gone) return;
+      if (r.list.length) return ready(r.list[0]);
+      const { value } = await call(S.addons), able = !value || setUp(value), others = r.elsewhere;
+      problem.hidden = false;
+      add(problem, [able ? r.why : 'To play this here, add an add-on with videos to your Stremio account.',
+        !able && h('span.buttons', null, button('link', 'Add an Add-on', () => addAddon())),
+        others.length > 0 && h('span.watch-on', null, h('b', null, 'Watch it on'), h('span.buttons', null, others.slice(0, 6).map(x => h('a.pill', { href: x.url, target: '_blank', rel: 'noopener', title: x.about }, icon('out'), h('span', null, x.name)))))]);
     });
   }
-  (async () => {
-    const [m, mine] = await Promise.all([call(S.meta, type, id), call(S.library, [id])]);
-    if (gone) return;
-    if (mine.error === 'signed out') return signedOut();
-    if (m.error) return el.replaceChildren(message('alert', 'Couldn’t load this title', 'Go back and try again.'));
-    meta = m.value;
-    state = (mine.value && mine.value[0] && mine.value[0].state) || null;
+  function use(item) {
+    state = (item && item.state) || null;
+    watched = {};
     if (state && meta.videos) {
       watched = TV.watched.decode(state.watched, meta.videos.map(v => v.id)) || {};
       if (state.duration > 0 && state.timeOffset / state.duration >= FINISHED) watched[state.video_id] = true;
     }
+  }
+  (async () => {
+    const mine = call(S.library, [id]), m = await call(S.meta, type, id);
+    if (gone) return;
+    if (m.error) return el.replaceChildren(message('alert', 'Couldn’t load this title', 'Go back and try again.'));
+    meta = m.value;
+    cast(type, id, meta).then(list => {
+      people.setAttribute('aria-busy', 'false');
+      if (list.length) people.replaceChildren(...list.map(castCard));
+      else if (series) people.replaceChildren(h('p.dim', null, 'No cast listed.'));
+      else castBox.hidden = true;
+      el.classList.toggle('has-cast', list.length > 0);
+    });
+    // Your place, if Home already knows it; checked again as soon as Stremio answers.
+    const known = S.recent(id), text = JSON.stringify(known);
+    if (known !== undefined) { use(known); draw(); }
+    const r = await mine;
+    if (gone) return;
+    if (r.error === 'signed out') return signedOut();
+    const fresh = (r.value && r.value[0]) || null;
+    if (known !== undefined && (r.error || player || JSON.stringify(fresh) === text)) return;
+    use(fresh);
+    season = 0;
     draw();
   })();
+  waiting();
   backdrop(null);
-  tint(S.background(id), 0.5);
-  return { el, leave() { gone = true; } };
+  tint([small, large], 0.6, 0.06);
+  return { el, leave() { gone = true; clearTimeout(readying); } };
 }
 
 // ---- Sports ----
@@ -388,65 +520,63 @@ function search(query) {
 // ---- Find Something to Watch ----
 function finder() {
   const F = TV.finder, answers = { kind: 'movie', genre: null, era: 'any', taste: 'popular' };
-  const el = h('div.page.finder'), out = h('div.finder-results'), choices = h('div.finder-filters');
+  // Laid out like a title's page: the pick's artwork across the top, and everything over it.
+  const art = h('div.hero-art'), out = h('div.finder-results'), choices = h('div.finder-filters');
   let pool = [], shown = {}, asked = 0, note = '', loading = false;
-  const genreIcons = { Action: 'bolt', 'Sci-Fi': 'sparkles', Romance: 'heart', Crime: 'search', Sport: 'bolt', Mystery: 'search', History: 'calendar' };
   const change = (key, value) => { if (answers[key] === value) return; answers[key] = value; style(); find(); };
-  function menu(key, entries, symbol, label, defaultValue) {
-    const select = h('select', { 'aria-label': label, onchange: e => change(key, e.target.value) },
-      entries.map(([value, words]) => h('option', { value, selected: answers[key] === value }, words)));
-    return h('label.finder-menu' + (answers[key] !== defaultValue ? '.on' : ''), null,
-      icon(symbol), select, icon('down'));
+  function menu(key, entries, label) {
+    const now = entries.find(([value]) => value === answers[key]) || entries[0];
+    return h('span.value.finder-menu' + (now === entries[0] ? '' : '.on'), null, h('span', null, now[1]), icon('down'),
+      h('select', { 'aria-label': label, onchange: e => change(key, entries[e.target.selectedIndex][0]) }, entries.map(([value, words]) => h('option', { selected: answers[key] === value }, words))));
   }
   function style() {
     choices.replaceChildren(
-      h('div.finder-segment', { role: 'group', 'aria-label': 'What to watch' },
-        F.KINDS.map(([value, words]) => h('button' + (answers.kind === value ? '.on' : ''), { type: 'button', 'aria-pressed': String(answers.kind === value), onclick: () => change('kind', value) }, words))),
-      h('div.finder-menus', null, menu('era', F.ERAS, 'calendar', 'Release date', 'any'), menu('taste', F.TASTES, 'sparkles', 'Taste', 'popular')),
-      h('div.finder-genres', { role: 'group', 'aria-label': 'Genres' }, [[null, 'All genres'], ...F.GENRES.map(g => [g, g])].map(([value, words]) =>
-        h('button.chip' + (answers.genre === value ? '.on' : ''), { type: 'button', 'aria-pressed': String(answers.genre === value), onclick: () => change('genre', value) }, icon(genreIcons[value] || (value ? 'play' : 'versions')), words))));
+      h('div.finder-segment.tabs', { role: 'group', 'aria-label': 'What to watch' },
+        F.KINDS.map(([value, words]) => h('button.tab' + (answers.kind === value ? '.on' : ''), { type: 'button', 'aria-pressed': String(answers.kind === value), onclick: () => change('kind', value) }, words))),
+      h('div.finder-menus', null, menu('genre', [[null, 'All genres'], ...F.GENRES.map(g => [g, g])], 'Genre'), menu('era', F.ERAS, 'Release date'), menu('taste', F.TASTES, 'Taste')));
   }
-  const shuffle = button('shuffle', 'Shuffle', () => { if (!loading && pool.length) draw(); }, '.main.finder-shuffle');
+  // Stays in the corner, so there's another draw to be had however far down you are.
+  const shuffle = h('button.finder-shuffle', { type: 'button', title: 'Shuffle', 'aria-label': 'Shuffle', onclick: () => { if (!loading && pool.length) draw(); } }, icon('shuffle'));
+  const el = h('div.title.finder', null, art, h('div.finder-blur', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('h1', null, 'Find something to watch'), choices, out, shuffle);
   const href = p => '#/title/' + enc(p.type) + '/' + enc(p.id);
+  const paint = p => { art.hidden = !p; if (p) { art.style.backgroundImage = [S.background(p.id, true), S.background(p.id), web(p.background)].filter(Boolean).map(u => `url("${u.replace(/["\\\n]/g, encodeURIComponent)}")`).join(); tint([S.background(p.id), S.background(p.id, true), p.background, p.poster], 0.6, 0.2); } else tint(null); };
   function moreCard(p) {
-    const art = picture([p.poster, S.poster(p.poster)], p.name);
-    if (p.rating) art.append(h('span.finder-rating', null, h('span', null, '★'), p.rating.toFixed(1)));
-    return h('a.finder-pick', { href: href(p), 'aria-label': p.name }, art, h('b', null, p.name), h('small', null, p.years || (p.type === 'series' ? 'Series' : 'Movie')));
+    names.set(p.id, p.name);
+    const box = picture([p.poster, S.poster(p.poster)], p.name);
+    if (p.rating) box.append(h('span.rating', null, '★ ' + p.rating.toFixed(1)));
+    return h('a.finder-pick', { href: href(p), 'aria-label': p.name }, box, h('b', null, p.name), h('small', null, p.years || (p.type === 'series' ? 'Series' : 'Movie')));
+  }
+  function favorite(p) {
+    const heart = h('button.act', { type: 'button', onclick: () => { TV.favorites.toggle({ id: p.id, type: p.type, name: p.name, poster: p.poster }); mark(); } });
+    const mark = () => { const on = TV.favorites.contains(p.id); heart.replaceChildren(icon(on ? 'hearted' : 'heart'), h('span', null, 'Favorite')); heart.className = 'act' + (on ? ' hearted' : ''); heart.setAttribute('aria-pressed', String(on)); };
+    mark();
+    return heart;
   }
   function draw() {
     const [first, ...rest] = F.draw(pool, shown, 13);
     shuffle.disabled = !first;
-    if (!first) {
-      backdrop(null);
-      return out.replaceChildren(message('sparkles', 'Nothing matched', note || 'Try another genre or time.'));
-    }
-    const background = web(first.background) || S.background(first.id, true);
-    backdrop(background || first.poster);
-    const title = h('h2.finder-title', null, first.name);
-    let mark = null;
+    paint(first);
+    if (!first) return out.replaceChildren(message('sparkles', 'Nothing matched', note || 'Try another genre or time.'));
+    names.set(first.id, first.name);
+    const title = h('h2.finder-title', null, first.name), name = h('div.finder-name', null, title);
     if (web(first.logo)) {
-      const logo = h('img.finder-logo', { src: first.logo, alt: first.name, hidden: true, onerror: () => { logo.remove(); title.hidden = false; }, onload: () => { title.hidden = true; logo.hidden = false; } });
-      title.hidden = false;
-      mark = h('div.finder-mark', null, title, logo);
+      const logo = h('img.title-logo', { src: first.logo, alt: first.name, hidden: true, onerror: () => logo.remove(), onload: () => { title.hidden = true; logo.hidden = false; } });
+      name.append(logo);
     }
-    const facts = [first.years, first.type === 'series' ? 'Series' : TV.length(first.minutes), first.genres[0]].filter(Boolean);
-    const hero = h('article.finder-hero', null,
-      h('a.finder-art', { href: href(first), 'aria-label': 'Open ' + first.name }, picture([background, first.poster], '', false)),
-      h('div.finder-shade'),
-      h('div.finder-copy', null, h('span.finder-kicker', null, 'TONIGHT’S PICK'), mark || title,
-        h('div.finder-facts', null, first.rating > 0 && h('span.finder-stars', null, '★ ', h('b', null, first.rating.toFixed(1))), facts.map(f => h('span', null, f))),
-        first.description && h('p.finder-description', null, first.description),
-        h('div.buttons.finder-actions', null, h('a.pill.main', { href: href(first) }, icon('play'), h('span', null, 'Watch this')), button('cycle', 'Not this one', draw))));
-    out.replaceChildren(...[note && h('p.finder-note.dim', null, icon('alert'), note), hero,
+    const facts = [first.years, first.type === 'series' ? 'Series' : TV.length(first.minutes), [answers.genre, ...first.genres.filter(g => g !== answers.genre)].filter(Boolean).slice(0, 2).join(', '), first.rating > 0 && '★ ' + first.rating.toFixed(1)].filter(Boolean);
+    const hero = h('article.finder-hero', null, name, h('p.facts', null, facts.map(f => h('span', null, f))),
+      h('div.actions', null, h('a.play', { href: href(first) }, icon('play'), h('span', null, 'Watch this')), favorite(first)),
+      first.description && h('p.plot', null, first.description));
+    out.replaceChildren(...[hero, note && h('p.finder-note.dim', null, icon('alert'), note),
       rest.length && h('h2.finder-more', null, 'More picks'), rest.length && h('div.finder-grid', null, rest.map(moreCard))].filter(Boolean));
   }
   function find() {
     const mine = ++asked;
     loading = true;
     shuffle.disabled = true;
-    backdrop(null);
-    out.replaceChildren(h('div.finder-hero.finder-skeleton', { 'aria-label': 'Loading picks' }),
-      h('div.finder-grid', null, Array.from({ length: 6 }, () => h('div.finder-skeleton.finder-poster'))));
+    out.replaceChildren(h('div.finder-hero', { 'aria-label': 'Loading picks' }, h('div.finder-name', null, h('i.line-ghost.name-ghost')), h('i.line-ghost.short'),
+      h('div.actions', null, h('i.line-ghost.play-ghost')), h('i.line-ghost'), h('i.line-ghost.short')),
+      h('h2.finder-more', null, 'More picks'), h('div.finder-grid', null, Array.from({ length: 6 }, () => h('div.finder-skeleton.finder-poster'))));
     F.load({ ...answers }, S.watching(), (error, r) => {
       if (mine !== asked) return;
       loading = false;
@@ -456,8 +586,8 @@ function finder() {
       draw();
     });
   }
+  backdrop(null);
   style();
-  el.append(h('h1', null, 'Find Something'), choices, out, h('div.finder-shuffle-dock', null, shuffle));
   find();
   return { el, leave() { asked++; } };
 }
@@ -465,35 +595,47 @@ function finder() {
 // ---- Settings ----
 function settings() {
   const P = TV.prefs, languages = P.languages.map(l => [l[0], l[1]]);
-  const line = (name, about, control) => h('label.line', null, h('span', null, name, about && h('small', null, about)), control);
-  const pick = (key, list) => { const s = h('select', { onchange: () => P.set(key, list[s.selectedIndex][0]) }, list.map(([v, words]) => h('option', { selected: P.get(key) === v }, words))); return s; };
+  const line = (symbol, name, about, control) => h('label.line', null, icon(...[symbol].flat()), h('span', null, name, about && h('small', null, about)), control);
+  // The choice in words with arrows beside it, and the browser's own menu lying unseen over it.
+  const pick = (key, list) => {
+    const now = h('span', null, (list.find(([v]) => v === P.get(key)) || ['', ''])[1]);
+    const s = h('select', { onchange: () => { P.set(key, list[s.selectedIndex][0]); now.textContent = list[s.selectedIndex][1]; } }, list.map(([v, words]) => h('option', { selected: P.get(key) === v }, words)));
+    return h('span.value', null, now, icon('choose'), s);
+  };
+  // An add-on's own logo, or a symbol for what it does.
+  const tile = (symbol, logo) => {
+    const box = h('span.tile', { 'aria-hidden': 'true' }, icon(symbol));
+    if (/^https:/.test(logo || '')) { const img = h('img', { alt: '', src: logo }); img.onload = () => box.replaceChildren(img); }
+    return box;
+  };
+  const SYMBOLS = { free: 'play', free2: 'versions', sports: 'trophy', tv: 'tv', Streams: 'play', Subtitles: 'captions', Catalogs: 'versions' };
   const flip = key => { const c = h('input.switch', { type: 'checkbox', role: 'switch', onchange: () => P.set(key, c.checked) }); c.checked = P.get(key); return c; };
   const addons = h('div.lines'), recommendations = h('section.addon-suggestions', { 'aria-label': 'Suggested add-ons' });
-  const manual = button('link', 'Add an Add-on', () => addAddon(drawAddons));
+  const manual = h('button.line.add-line', { type: 'button', onclick: () => addAddon(drawAddons) }, h('span.tile', null, icon('plus')), h('span', null, 'Add another by link'), icon('chevron'));
   let list = [], loading = true, loadError = false, working = false, adding = [], feedback = '';
   const does = a => { const r = JSON.stringify(a.manifest.resources || []); return r.includes('stream') ? 'Streams' : r.includes('subtitles') ? 'Subtitles' : 'Catalogs'; };
   function renderAddons() {
     manual.disabled = loading || working;
-    if (loadError) addons.replaceChildren(h('div.line', null, h('span.dim', null, 'Couldn’t load your add-ons.'), button('cycle', 'Retry', drawAddons)));
-    else if (loading) addons.replaceChildren(h('p.line.dim', null, spinner(), 'Loading your add-ons'));
-    else if (!list.length) addons.replaceChildren(h('p.line.dim', null, 'No add-ons installed.'));
+    if (loadError) addons.replaceChildren(h('div.line', null, icon('alert'), h('span.dim', null, 'Couldn’t load your add-ons.'), button('cycle', 'Retry', drawAddons)), manual);
+    else if (loading) addons.replaceChildren(h('p.line.dim', null, spinner(), 'Loading your add-ons'), manual);
+    else if (!list.length) addons.replaceChildren(h('p.line.dim', null, 'No add-ons installed.'), manual);
     else addons.replaceChildren(...list.map(a => {
       let sure = false;
       const remove = a.fixed ? null : button('', 'Remove', () => {
         if (working || loading) return;
-        if (!sure) { sure = true; remove.lastChild.textContent = 'Remove everywhere?'; return; }
+        if (!sure) { sure = true; remove.classList.add('sure'); remove.lastChild.textContent = 'Remove everywhere?'; return; }
         working = true;
         feedback = '';
         renderAddons();
         S.uninstall(a.transportUrl, error => {
-          if (error) toast(error + '.'); else { home = null; toast(TV.streams.clean(a.name) + ' removed'); }
+          if (error) toast(error + '.'); else { forget(); toast(TV.streams.clean(a.name) + ' removed'); }
           working = false;
           drawAddons();
         });
       });
       if (remove) remove.disabled = working;
-      return h('div.line', null, h('span', null, TV.streams.clean(a.name), h('small', null, does(a))), remove);
-    }));
+      return h('div.line', null, tile(SYMBOLS[does(a)], a.manifest.logo), h('span', null, TV.streams.clean(a.name), h('small', null, does(a))), remove);
+    }), manual);
     const missing = loading || loadError ? [] : S.missingSuggested(list);
     recommendations.replaceChildren();
     if (!missing.length) return;
@@ -505,7 +647,7 @@ function settings() {
         const install = button('', adding.includes(s.id) ? 'Adding…' : 'Add', () => installSuggestions([s]));
         install.setAttribute('aria-label', 'Add ' + s.name);
         install.disabled = working;
-        return h('div.line', null, h('span', null, s.name, h('small', null, s.about)), install);
+        return h('div.line', null, tile(SYMBOLS[s.id] || 'puzzle'), h('span', null, s.name, h('small', null, s.about)), install);
       })),
       missing.length > 1 && h('p.suggested-actions', null, addAll),
       h('p.dim.suggestion-note', null, 'These third-party add-ons are saved to your Stremio account. No personal debrid settings are included. Only add sources you trust.'),
@@ -536,7 +678,7 @@ function settings() {
         feedback = error + '. Try again.';
         toast(feedback);
       } else {
-        if (result.added.length) home = null;
+        if (result.added.length) forget();
         const count = result.added.length;
         const summary = count ? count + (count === 1 ? ' add-on added' : ' add-ons added') : 'Nothing new added';
         feedback = result.failed.length ? 'Couldn’t add ' + result.failed.join(', ') + '. Try again or add a link manually.' : '';
@@ -549,13 +691,14 @@ function settings() {
   drawAddons();
   const el = h('div.page.settings', null, h('h1', null, 'Settings'),
     h('h2', null, 'Playback'), h('div.lines', null,
-      line('Quality', 'Only for this browser', pick('quality', [[2160, 'Best (4K)'], [1080, '1080p'], [720, '720p']])),
-      line('Play next episode automatically', '', flip('autoplayNext')),
-      line('Skip back and forward', '', pick('skip', [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']]))),
-    h('h2', null, 'Audio and Subtitles'), h('div.lines', null,
-      line('Audio language', '', pick('audioLanguage', languages)), line('Show subtitles', '', flip('subtitlesOn')), line('Subtitle language', '', pick('subtitleLanguage', languages))),
-    h('h2', null, 'Your Add-ons'), addons, h('p.dim', null, 'These are on your Stremio account, so changes reach your other devices too.'), h('p', null, manual), recommendations,
-    h('h2', null, 'Stremio'), h('div.lines', null, line('Signed in', 'Settings other than quality are shared with your TV, Mac and iPhone', button('', 'Sign Out', () => { S.signOut(); home = null; start(); }))));
+      line('tv', 'Quality', 'Only for this browser', pick('quality', [[2160, 'Best (4K)'], [1080, '1080p'], [720, '720p']])),
+      line('next', 'Play next episode automatically', '', flip('autoplayNext')),
+      line('forward', 'Skip back and forward', '', pick('skip', [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']]))),
+    h('h2', null, 'Audio and subtitles'), h('div.lines', null,
+      line('volume', 'Audio language', '', pick('audioLanguage', languages)), line('captions', 'Show subtitles', '', flip('subtitlesOn')), line('globe', 'Subtitle language', '', pick('subtitleLanguage', languages))),
+    h('h2', null, 'Your add-ons'), addons, h('p.dim', null, 'These are on your Stremio account, so changes reach your other devices too.'), recommendations,
+    h('h2', null, 'Stremio'), h('div.lines', null, h('div.line.signed-in', null, icon('check'), h('span', null, 'Signed in'), button('', 'Sign out', () => { S.signOut(); forget(); start(); }))),
+    h('p.dim', null, 'Your settings, apart from quality, are shared with your TV, Mac and iPhone.'));
   backdrop(null);
   return { el };
 }
@@ -617,7 +760,8 @@ function start() {
   route();
 }
 addEventListener('hashchange', route);
-addEventListener('scroll', () => bar.classList.toggle('scrolled', scrollY > 24), { passive: true });
+addEventListener('scroll', () => { bar.classList.toggle('scrolled', scrollY > 24); paintEdges(); }, { passive: true });
+addEventListener('resize', paintEdges);
 // A press elsewhere closes an empty search.
 document.addEventListener('pointerdown', e => { if (bar.classList.contains('open') && !bar.input.value && !bar.contains(e.target)) bar.search(false); });
 document.addEventListener('keydown', e => { if (e.key === '/' && !player && bar.input && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); bar.search(true, true); } });

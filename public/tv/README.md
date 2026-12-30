@@ -9,6 +9,7 @@ of anyone's account is in this code; the sign-in is kept in the browser's local 
 | `js/app.js` | The pages |
 | `js/player.js` | The player's controls, picking versions, saving your place |
 | `js/engine.js` | Getting a file to play: as it is, or taken apart and repacked with its sound turned into AAC |
+| `js/cast.js` | Who's in a title, with photos: TVmaze for shows, Wikidata for movies |
 | `js/dom.js`, `icons.js` | Building blocks |
 | `util`, `watched`, `stremio`, `prefs`, `favorites`, `alldebrid`, `streams`, `sports`, `finder`, `trailer` | From the Samsung app (`samsung/app/js` in the tv_home repo), adjusted for browsers |
 | `vendor/` | [Mediabunny](https://mediabunny.dev) 1.66.8 with its AC-3, DTS and AAC parts (MPL-2.0, with FFmpeg under LGPL-2.1), and [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) |

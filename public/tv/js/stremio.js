@@ -23,6 +23,8 @@ TV.stremio = (function () {
     var p = (video || '').split(':');
     return p.length === 3 ? 'S' + p[1] + ' E' + p[2] : '';
   }
+  // The library entries seen last, so a page can open without waiting to ask again.
+  var recent = {}, recentAll = false;
   function hidden(item) { return item.removed && !item.temp; }
 
   function library(ids, done) {
@@ -30,10 +32,15 @@ TV.stremio = (function () {
     TV.post(API + 'datastoreGet', { authKey: key(), collection: 'libraryItem', ids: ids, all: !ids.length }, function (error, r) {
       if (!error && r.error) error = 'signed out';
       if (!error && !(r.result instanceof Array)) error = 'no library';
+      if (!error) {
+        r.result.forEach(function (i) { recent[i._id] = i; });
+        if (!ids.length) recentAll = true;
+      }
       done(error, error ? null : r.result);
     });
   }
   function put(item, done) {
+    recent[item._id] = item;
     TV.post(API + 'datastorePut', { authKey: key(), collection: 'libraryItem', changes: [item] }, function (error, r) {
       done(error || (r.error ? 'not saved' : null));
     });
@@ -346,7 +353,9 @@ TV.stremio = (function () {
   }
 
   return {
-    CINEMETA: CINEMETA, FINISHED: FINISHED, key: key, watching: function () { return watching; }, background: background, poster: poster, episodeLabel: episodeLabel, library: library, put: put, catalog: catalog, meta: meta,
+    CINEMETA: CINEMETA, FINISHED: FINISHED, key: key, watching: function () { return watching; }, background: background, poster: poster, episodeLabel: episodeLabel, library: library,
+    // An entry, null when there's none, or undefined when that isn't known yet.
+    recent: function (id) { return recent[id] || (recentAll ? null : undefined); }, put: put, catalog: catalog, meta: meta,
     episodes: episodes, nextEpisode: nextEpisode, continueWatching: continueWatching, addons: addons, addonLink: addonLink, missingSuggested: missingSuggested, installSuggested: installSuggested, install: install, uninstall: uninstall, serves: serves, search: search,
     saveProgress: saveProgress, sendUnsaved: sendUnsaved,
     linkCode: function (done) {
@@ -355,10 +364,12 @@ TV.stremio = (function () {
     linked: function (code, done) {
       TV.get(LINK + 'read?type=Read&code=' + encodeURIComponent(code), function (error, r) { done((r && r.result && r.result.authKey) || null); });
     },
-    signIn: function (k) { TV.store.set('authKey', k); addonList = null; if (TV.sports) TV.sports.invalidate(); },
+    signIn: function (k) { recent = {}; recentAll = false; TV.store.set('authKey', k); addonList = null; if (TV.sports) TV.sports.invalidate(); },
     signOut: function () {
       ['authKey', 'unsaved', 'prefs', 'favorites'].forEach(TV.store.remove);
       addonList = null;
+      recent = {};
+      recentAll = false;
       if (TV.sports) TV.sports.invalidate();
       watching = [];
     }

@@ -15,15 +15,42 @@ const supported = type => { const S = Source(); return !!(S && S.isTypeSupported
 let library = null;
 function load() {
   return library = library || (async () => {
-    const M = await import('mediabunny');
-    const [a, d] = await Promise.all([import('../vendor/mediabunny-ac3.js'), import('../vendor/mediabunny-dts.js')]);
-    a.registerAc3Decoder();
-    d.registerDtsDecoder();
-    if (!(await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }).catch(() => false))) {
-      (await import('../vendor/mediabunny-aac-encoder.js')).registerAacEncoder(); // Firefox has none of its own
-    }
-    return M;
+    return import('mediabunny');
   })().catch(e => { library = null; throw e; });
+}
+// The sound converters are big, so each comes only for a file that needs it.
+const parts = {};
+const part = (name, get) => parts[name] = parts[name] || get().catch(e => { delete parts[name]; throw e; });
+function converters(codec) {
+  const dolby = /^e?ac-?3$/.test(codec), dts = /^dts/.test(codec);
+  return Promise.all([
+    (dolby || !dts) && part('ac3', async () => (await import('../vendor/mediabunny-ac3.js')).registerAc3Decoder()),
+    (dts || !dolby) && part('dts', async () => (await import('../vendor/mediabunny-dts.js')).registerDtsDecoder()),
+    part('aac', async () => {
+      const M = await load();
+      if (!(await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }).catch(() => false))) {
+        (await import('../vendor/mediabunny-aac-encoder.js')).registerAacEncoder(); // Firefox has none of its own
+      }
+    })]);
+}
+// Live channels, where the browser has no HLS of its own.
+function liveLibrary() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  return part('hls', () => new Promise((ok, bad) => {
+    const s = document.createElement('script');
+    s.src = new URL('../vendor/hls.js', import.meta.url).href;
+    s.onload = () => ok(window.Hls);
+    s.onerror = () => bad(new Error('no HLS'));
+    document.head.append(s);
+  })).catch(() => null);
+}
+// Gets what a version will need before Play is pressed.
+export function warm({ live, probe, audio = '' }) {
+  if (live) { if (!document.createElement('video').canPlayType('application/vnd.apple.mpegurl')) liveLibrary(); return; }
+  if (probe && !probe.readable) return; // plays as a bare link
+  load().catch(() => {});
+  const codec = /DTS/.test(audio) ? 'dts' : /Dolby/.test(audio) ? 'eac3' : '';
+  if (codec && !supported(`audio/mp4; codecs="${codec === 'dts' ? 'dtsc' : 'ec-3'}"`)) converters(codec).catch(() => {});
 }
 
 export class Unplayable extends Error {}
@@ -48,10 +75,16 @@ export class Engine {
     if (this.on.stage) this.on.stage(stage);
   }
 
-  async open(url, { start = 0, language = 'en', live = false } = {}) {
+  async open(url, { start = 0, language = 'en', live = false, probe = null } = {}) {
     if (live || /\.m3u8(\?|$)/i.test(url)) return this.hls(url, start);
     this.reportStage(1);
     let readable = true;
+    if (probe) { // the link was just checked, so don't ask the server the same thing again
+      if (/mpegurl/i.test(probe.type)) return this.hls(url, start);
+      if (!probe.readable) return this.blind(url, start);
+      this.reportStage(2);
+      return this.inspect(probe.url || url, start, language);
+    }
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 6000);
     try {
       const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal });
@@ -154,15 +187,21 @@ export class Engine {
   }
 
   async hls(url, start) {
-    const v = this.video, H = window.Hls;
+    const v = this.video;
     const native = v.canPlayType('application/vnd.apple.mpegurl') || v.canPlayType('application/x-mpegURL');
     this.reportStage(1);
+    let H = native ? window.Hls : await liveLibrary();
+    if (this.closed) return;
     if (native || !H || !H.isSupported()) {
       // Safari's native HLS can play direct live playlists without needing the
       // JavaScript engine's cross-origin requests. Never bypass access controls.
       this.mode = 'hls-native';
       try { return await this.plain(url, start); }
-      catch (e) { if (this.closed || !H || !H.isSupported()) throw e; }
+      catch (e) {
+        if (this.closed) throw e;
+        H = await liveLibrary();
+        if (this.closed || !H || !H.isSupported()) throw e;
+      }
     }
     this.mode = 'hls';
     try {
@@ -230,6 +269,7 @@ export class Engine {
   async soundBuffer() {
     const track = this.sounds[this.audioIndex], codec = await track.getCodec(), type = await track.getCodecParameterString();
     this.convert = !(type && supported(`audio/mp4; codecs="${type}"`));
+    if (codec && this.convert) await converters(codec);
     if (!codec || (this.convert && !(await track.canDecode()))) throw new Unplayable('This browser can’t play ' + (codec || 'this').toUpperCase() + ' sound');
     const mime = `audio/mp4; codecs="${this.convert ? 'mp4a.40.2' : type}"`;
     if (this.sound) this.sound.changeType(mime); else this.sound = this.media.addSourceBuffer(mime);

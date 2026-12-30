@@ -207,9 +207,12 @@ TV.streams = (function () {
         if (x.readyState < 2 || over) return;
         var m = /\/(\d+)/.exec(x.getResponseHeader('Content-Range') || '');
         if (x.status && /\/videos\/[a-z_]*(fail|access|infring|limit|download|too_many)[^\/]*\.mp4/i.test(x.responseURL || '')) return end(false); // Torrentio's notice
-        end(x.status < 400 && !(m && Number(m[1]) < 5e6) && !/text\/html/.test(x.getResponseHeader('Content-Type') || ''));
+        var type = x.getResponseHeader('Content-Type') || '', url = x.responseURL || option.url;
+        if (x.status) option.probe = { readable: true, url: /^https?:/.test(url) ? url : option.url, type: type, at: Date.now() };
+        end(x.status < 400 && !(m && Number(m[1]) < 5e6) && !/text\/html/.test(type));
       };
-      x.onerror = x.ontimeout = function () { end(true); };
+      x.onerror = function () { if (!over) option.probe = { readable: false, at: Date.now() }; end(true); };
+      x.ontimeout = function () { end(true); };
       x.send();
     } catch (e) { end(true); }
   }
@@ -235,7 +238,9 @@ TV.streams = (function () {
     TV.stremio.addons(function (e, addons) {
       TV.alldebrid.resolve(option, (addons || []).map(function (a) { return a.base; }), function (error, url) {
         // Asked for just now, so it should answer at once. One that doesn't would keep the player waiting.
-        if (url) return TV.answers(url, 5000, function (status) { status === 0 || (status >= 200 && status < 300) /* 0: it won't say to a web page */ ? done(url) : done(null, 'That version isn’t responding'); });
+        if (url) return TV.answers(url, 5000, function (status, type, late, at) {
+          if (!late) option.probe = { readable: status > 0, url: at || url, type: type, at: Date.now() };
+          status === 0 || (status >= 200 && status < 300) /* 0: it won't say to a web page */ ? done(url) : done(null, 'That version isn’t responding'); });
         if (error.account) return done(null, 'AllDebrid isn’t accepting your account');
         if (error.code === 'NOT_READY') return done(null, 'AllDebrid doesn’t have this one ready yet');
         if (error.code !== 'NOT_READABLE') return done(null, 'AllDebrid couldn’t open this one');
@@ -280,6 +285,7 @@ TV.streams = (function () {
       addons = addons.filter(function (a) { return TV.stremio.serves(a.manifest, 'stream', want.type, want.videoId); });
       if (!addons.length) return done('none');
       var skipped = 0, torrents = 0, elsewhere = [], options = [], notices = [], over = false, late, soon, list;
+      var good = TV.store.get('goodFiles', []).filter(function (g) { return g[0] === want.videoId; })[0];
       function finish() {
         if (over) return;
         over = true;
@@ -300,14 +306,16 @@ TV.streams = (function () {
       }
       // Slow add-ons don't hold up the rest: a moment after there's a version that's just
       // right, go. What comes in later joins the end of the list.
-      late = setTimeout(function () { if (options.length) finish(); }, 6000);
+      late = setTimeout(function () { if (options.length) finish(); }, 4500);
       function answered(added) {
         if (over) {
           var have = {};
           list.forEach(function (o) { have[fileKey(o)] = true; });
           rank(added, target).forEach(function (o) { if (!have[fileKey(o)] && o.english) list.push(o); });
+        } else if (added.some(function (o) { return good && fileKey(o) === good[1]; })) {
+          finish(); // the one that played last time
         } else if (!soon && added.some(function (o) { return o.instant && o.english && o.height === target.height; })) {
-          soon = setTimeout(finish, 1200);
+          soon = setTimeout(finish, 700);
         }
       }
       TV.each(addons, 12, function (a, next) {
@@ -341,7 +349,7 @@ TV.streams = (function () {
       TV.each(addons, 4, function (a, next) {
         TV.get(a.base + '/subtitles/' + want.type + '/' + encodeURIComponent(want.videoId) + (extra.length ? '/' + extra.join('&') : '') + '.json', function (e, r) {
           next(((r && r.subtitles) || []).filter(function (s) { return /^https?:/.test(s.url); }).map(function (s) {
-            return { url: s.url, language: TV.prefs.language(s.lang), addon: a.name };
+            return { url: location.protocol === 'https:' ? s.url.replace(/^http:/, 'https:') : s.url, language: TV.prefs.language(s.lang), addon: a.name };
           }));
         });
       }, function (lists) { done([].concat.apply([], lists)); });
