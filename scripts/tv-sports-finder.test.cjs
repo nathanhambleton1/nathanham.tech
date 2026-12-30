@@ -165,11 +165,13 @@ test('Finder has segmented filters, era/taste menus, featured card, three-column
   let calls=0, draws=0, lastAnswers;
   const F={ KINDS:[['movie','Movies'],['series','Shows'],['either','Either']],ERAS:[['any','Any time'],['new','Brand new']],TASTES:[['popular','Popular right now']],GENRES:['Drama'],
     load(answers,_,done){calls++;lastAnswers=answers;queueMicrotask(()=>done(null,{pool:[item(1)],note:''}));},
-    draw(){return Array.from({length:13},(_,i)=>item(i+draws++));}};
+    draw(_,__,count){return Array.from({length:count},(_,i)=>item(i+draws++));}};
   const app=load('app.js'), code=app.slice(app.indexOf('function finder()'),app.indexOf('// ---- Settings ----'));
   const ctx=vm.createContext({ h,icon,button,TV:{finder:F,favorites:{contains:()=>false},length:()=> '1h 30m'},S:{watching:()=>[],poster:x=>x,background:()=> 'https://test.invalid/art'},
-    enc:encodeURIComponent,web:x=>/^https:/.test(x||'')?x:'',picture:()=>h('div.art'),backdrop:()=>{},tint:()=>{},names:new Map(),message:(...x)=>h('p',{},x) });
-  const page=vm.runInContext(code+'\nfinder()',ctx).el;
+    enc:encodeURIComponent,web:x=>/^https:/.test(x||'')?x:'',picture:()=>h('div.art'),backdrop:()=>{},tint:()=>{},names:new Map(),getComputedStyle:()=>({gridTemplateColumns:Array(columns).fill('1px').join(' ')}),addEventListener:(n,f)=>{resize=f;},removeEventListener:()=>{},message:(...x)=>h('p',{},x) });
+  let columns=3, resize;
+  const made=vm.runInContext(code+'\nfinder()',ctx), page=made.el;
+  made.show();
   const shuffle=find(page,n=>n.tag.includes('finder-shuffle')&&n.tag.startsWith('button'));
   assert.ok(shuffle.disabled);
   await new Promise(setImmediate);
@@ -178,6 +180,9 @@ test('Finder has segmented filters, era/taste menus, featured card, three-column
   assert.ok(find(page,n=>n.tag==='select'&&n.props['aria-label']==='Release date'));
   assert.ok(find(page,n=>n.tag==='article.finder-hero'));
   assert.equal(find(page,n=>n.tag==='div.finder-grid').children.length,12);
+  // Whole rows at any width, growing and shrinking with the window.
+  const visible=()=>find(page,n=>n.tag==='div.finder-grid').children.filter(c=>!c.hidden).length;
+  for (const [n,count] of [[7,14],[8,16],[5,15],[3,12]]) { columns=n; resize(); assert.equal(visible(),count); }
   const before=txt(find(page,n=>n.tag==='h2.finder-title'));
   shuffle.props.onclick();
   assert.notEqual(txt(find(page,n=>n.tag==='h2.finder-title')),before);

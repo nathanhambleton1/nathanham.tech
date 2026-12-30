@@ -552,8 +552,26 @@ function finder() {
     mark();
     return heart;
   }
+  // Posters always come in whole rows, however many fit across: at least a dozen, two rows or more.
+  const grid = h('div.finder-grid');
+  const across = () => Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+  const full = () => { const n = across(); return n * Math.max(2, Math.ceil(12 / n)); };
+  let picks = [];
+  // Draws what's missing after the window grows, and hides what would spill over when it shrinks.
+  function fit() {
+    if (loading || !picks.length) return;
+    const want = full();
+    if (grid.children.length < want) {
+      const here = new Set(picks.map(p => p.id)), more = F.draw(pool.filter(p => !here.has(p.id)), shown, want - grid.children.length);
+      picks.push(...more);
+      grid.append(...more.map(moreCard));
+    }
+    // With too few matches for that, as many whole rows as there are.
+    const n = across(), have = grid.children.length, show = have >= want ? want : have >= n ? have - have % n : have;
+    [...grid.children].forEach((card, i) => { card.hidden = i >= show; });
+  }
   function draw() {
-    const [first, ...rest] = F.draw(pool, shown, 13);
+    const [first, ...rest] = picks = F.draw(pool, shown, full() + 1);
     shuffle.disabled = !first;
     paint(first);
     if (!first) return out.replaceChildren(message('sparkles', 'Nothing matched', note || 'Try another genre or time.'));
@@ -568,7 +586,9 @@ function finder() {
       h('div.actions', null, h('a.play', { href: href(first) }, icon('play'), h('span', null, 'Watch this')), favorite(first)),
       first.description && h('p.plot', null, first.description));
     out.replaceChildren(...[hero, note && h('p.finder-note.dim', null, icon('alert'), note),
-      rest.length && h('h2.finder-more', null, 'More picks'), rest.length && h('div.finder-grid', null, rest.map(moreCard))].filter(Boolean));
+      rest.length && h('h2.finder-more', null, 'More picks'), rest.length && grid].filter(Boolean));
+    grid.replaceChildren(...rest.map(moreCard));
+    fit();
   }
   function find() {
     const mine = ++asked;
@@ -576,7 +596,8 @@ function finder() {
     shuffle.disabled = true;
     out.replaceChildren(h('div.finder-hero', { 'aria-label': 'Loading picks' }, h('div.finder-name', null, h('i.line-ghost.name-ghost')), h('i.line-ghost.short'),
       h('div.actions', null, h('i.line-ghost.play-ghost')), h('i.line-ghost'), h('i.line-ghost.short')),
-      h('h2.finder-more', null, 'More picks'), h('div.finder-grid', null, Array.from({ length: 6 }, () => h('div.finder-skeleton.finder-poster'))));
+      h('h2.finder-more', null, 'More picks'), grid);
+    grid.replaceChildren(...Array.from({ length: full() }, () => h('div.finder-skeleton.finder-poster')));
     F.load({ ...answers }, S.watching(), (error, r) => {
       if (mine !== asked) return;
       loading = false;
@@ -588,8 +609,8 @@ function finder() {
   }
   backdrop(null);
   style();
-  find();
-  return { el, leave() { asked++; } };
+  // Once it's on the page, where the grid can be measured.
+  return { el, show() { addEventListener('resize', fit); find(); }, leave() { asked++; removeEventListener('resize', fit); } };
 }
 
 // ---- Settings ----
