@@ -48,7 +48,7 @@ const TerminalMenu = ({ label, items }: Props) => {
         onPointerLeave={() => setSelected(null)}
         onFocus={() => setSelected(i)}
         onBlur={() => setSelected(null)}
-        className="flex w-fit min-h-12 items-center gap-[1ch] pr-6 text-xl sm:w-full sm:pr-0 font-bold outline-none active:text-[var(--accent-month)]"
+        className="flex w-full min-h-12 items-center gap-[1ch] text-xl max-[359px]:text-base font-bold outline-none active:text-[var(--accent-month)]"
       >
         <span aria-hidden className={i === selected ? "text-[var(--accent-month)]" : "text-white/40"}>
           {">"}
@@ -61,10 +61,10 @@ const TerminalMenu = ({ label, items }: Props) => {
             </span>
           )}
         </span>
-        <span aria-hidden className="hidden min-w-0 flex-1 overflow-hidden whitespace-nowrap text-right font-normal text-white/25 sm:block">
+        <span aria-hidden className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-right font-normal text-white/25">
           {".".repeat(60)}
         </span>
-        <span aria-hidden className={cn("hidden font-normal sm:block", i === selected ? "text-[var(--accent-month)]" : "text-white/50")}>
+        <span aria-hidden className={cn("font-normal", i === selected ? "text-[var(--accent-month)]" : "text-white/50")}>
           [{i + 1}]
         </span>
       </Link>

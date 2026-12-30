@@ -7,6 +7,9 @@ import { Dog, type World } from "@/mascot/brain";
 // menu) is home. He can be petted, booped and played fetch with. How he looks,
 // moves and thinks is in src/mascot.
 
+/** Fingers are less exact than a mouse, so they can grab the toy from further away. */
+const TOUCH_SLOP = 28;
+
 interface Props {
   theme: MonthTheme;
   yard: RefObject<HTMLElement>;
@@ -107,13 +110,14 @@ const Mascot = ({ theme, yard }: Props) => {
       swallow = false;
       if (event.button !== 0 || !dog) return;
       const [x, y] = local(event);
-      const target = dog.hit(x, y);
       const link = (event.target as Element).closest("a, button");
+      const slop = event.pointerType === "touch" && !link ? TOUCH_SLOP : undefined;
+      const target = dog.hit(x, y, slop);
       if (link && target !== "toy") return;
       if (!target && y > dog.floorY) return;
       event.preventDefault();
       moved = event.timeStamp;
-      dog.press(x, y);
+      dog.press(x, y, slop);
       if (dog.holding) {
         // While he's being teased, links and months shouldn't react to the drag.
         page.dataset.dragging = "";
@@ -136,8 +140,10 @@ const Mascot = ({ theme, yard }: Props) => {
       delete page.dataset.dragging;
     };
     // On touch screens, a drag that starts on the dog or his toy shouldn't scroll the page.
+    // pointerdown comes first, so the toy may already be held, and hit() only finds a free one.
     const onTouch = (event: TouchEvent) => {
-      if (dogRef.current?.hit(...local(event.touches[0]))) event.preventDefault();
+      const dog = dogRef.current;
+      if (dog?.holding || dog?.hit(...local(event.touches[0]))) event.preventDefault();
     };
 
     window.addEventListener("pointermove", onMove);

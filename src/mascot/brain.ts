@@ -197,15 +197,16 @@ export class Dog {
     if (this.toy.state === "held") this.release();
   }
 
-  hit(x: number, y: number): "toy" | "dog" | null {
-    if (this.toy.state === "free" && Math.hypot(x - this.toy.x, y - this.toy.y) < this.toyRadius + 11) return "toy";
+  /** What is at a point. `slop` is how far outside the toy still counts as touching it. */
+  hit(x: number, y: number, slop = 11): "toy" | "dog" | null {
+    if (this.toy.state === "free" && Math.hypot(x - this.toy.x, y - this.toy.y) < this.toyRadius + slop) return "toy";
     return this.over(x, y) ? "dog" : null;
   }
 
-  press(x: number, y: number) {
+  press(x: number, y: number, slop?: number) {
     this.movePointer(x, y, 0);
     this.pointer.vx = this.pointer.vy = 0;
-    const target = this.hit(x, y);
+    const target = this.hit(x, y, slop);
     if (target === "toy") {
       this.toy.state = "held";
       this.start("tease");
