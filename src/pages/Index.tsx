@@ -10,11 +10,21 @@ import Timeline from '../components/Timeline';
 import { useRef } from 'react';
 import ProjectCard from '../components/ProjectCard';
 import BrandCarousel from '../components/BrandCarousel';
-import LiquorBotModelCanvas from '../components/LiquorBotModel';
+import Mascot from '../components/Mascot';
+import MonthBackdrop from '../components/MonthBackdrop';
+import { useMonthAccent } from '../hooks/use-month-accent';
+import { MONTHS, currentMonthIndex } from '../lib/months';
 import { IoPhonePortraitOutline, IoConstructOutline, IoCodeSlashOutline } from 'react-icons/io5';
 import FordExperience from '../components/FordExperience';
 
+// The model is 29 MB and brings three.js with it, so neither loads until its section is on screen.
+const LiquorBotModelCanvas = React.lazy(() => import('../components/LiquorBotModel'));
+
 const Index = () => {
+  useMonthAccent();
+  const [month] = useState(() => MONTHS[currentMonthIndex()]);
+  const yard = useRef<HTMLDivElement>(null);
+
   // Drink Machine Detail Modal State
   const [drinkMachineModalOpen, setDrinkMachineModalOpen] = useState(false);
   const [drinkMachineDetailType, setDrinkMachineDetailType] = useState<'mobile' | 'hardware' | 'firmware' | null>(null);
@@ -80,7 +90,7 @@ const Index = () => {
       description: 'Led the reconfiguration and maintenance of the high-voltage system powering Fenrir, focusing on battery pack compliance, BMS optimization, and safe operation.',
       period: '2025 - Present',
       details: [
-        'Led a team of 10 undergraduate electical engineering students',
+        'Led a team of 10 undergraduate electrical engineering students',
         'Reconfigured custom lithium-ion battery pack from 20kWh to 15kWh to meet new race regulations (100S9P), including spot welding new nickel/copper strips and cell rearrangement',
         'Refined battery management system (BMS) parameters for accurate state-of-charge, thermal, and current protection',
         'Managed motor controller and charging infrastructure for safe, reliable operation',
@@ -165,19 +175,24 @@ const Index = () => {
   }, [selectedSkill]);
 
   return (
-    <div className="min-h-screen bg-black text-foreground">
+    // Room on the left for the wheel, until the screen is wide enough to have it anyway.
+    <div className="portfolio relative min-h-screen bg-black text-foreground md:pl-40 min-[1500px]:pl-0">
+      {/* The month's weather from the home page, kept faint behind the text. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 opacity-40">
+        <MonthBackdrop theme={month} />
+      </div>
       <WheelNavigation />
 
       {/* About Section */}
       <section
         id="about"
-        className={`min-h-screen flex items-center justify-center px-4 lg:px-8 pt-16 lg:pt-0 section-enter ${visibleSections.has('about') ? 'visible' : ''}`}
+        className={`relative overflow-hidden min-h-[calc(100svh-4rem)] flex items-center justify-center px-4 lg:px-8 section-enter [&[data-dragging]]:select-none [&[data-dragging]_a]:pointer-events-none ${visibleSections.has('about') ? 'visible' : ''}`}
       >
         <div
           className="w-full max-w-4xl mx-auto flex flex-col items-center text-center"
           style={{ padding: '1.5rem 0' }}
         >
-          <div className="flex justify-center mb-8 w-full">
+          <div className="flex justify-center mb-6 w-full">
             <img
               src="/Headshot%20small.png"
               alt="Nathan Hambleton headshot"
@@ -191,11 +206,11 @@ const Index = () => {
             Nathan Hambleton
           </h1>
 
-          <p className="text-lg sm:text-xl md:text-2xl text-muted-foreground mb-6 md:mb-8 font-light leading-relaxed w-full text-center">
+          <p className="text-lg md:text-xl text-muted-foreground mb-6 font-light leading-relaxed w-full text-center">
             Electrical Engineer | Product Development | Video Creator
           </p>
 
-          <p className="text-base sm:text-lg text-foreground/80 max-w-2xl mx-auto mb-8 md:mb-12 leading-relaxed w-full text-center">
+          <p className="text-base sm:text-lg text-foreground/80 max-w-2xl mx-auto mb-8 leading-relaxed w-full text-center">
             Electrical engineer specializing in embedded systems, hardware, software, and creative technologies. Experienced in delivering end-to-end solutions—from solar vehicles and IoT robotics to mobile applications and visual effects.
           </p>
 
@@ -226,13 +241,17 @@ const Index = () => {
               <span>TikTok</span>
             </a>
           </div>
+
+          {/* The dog from the home page walks along the bottom of this box. */}
+          <div ref={yard} className="mt-2 h-16 w-full max-w-xl" />
         </div>
+        <Mascot theme={month} yard={yard} />
       </section>
 
       
 
       {/* Experience Section */}
-      <section id="experience" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('experience') ? 'visible' : ''}`}>
+      <section id="experience" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('experience') ? 'visible' : ''}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-12">
             <h2 className="text-4xl md:text-5xl font-bold mb-4 text-foreground">Experience</h2>
@@ -258,7 +277,7 @@ const Index = () => {
       </section>
 
       {/* Solar Car Project */}
-      <section id="solar-car" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('solar-car') ? 'visible' : ''}`}>
+      <section id="solar-car" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('solar-car') ? 'visible' : ''}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <div style={{ position: 'relative', display: 'inline-block', width: '100%' }}>
@@ -285,7 +304,7 @@ const Index = () => {
               />
             </div>
             <p className="text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
-              NC States Solar Car Team, SolarPack - Designing and building Fenrir, a solar-powered vehicle for the American Solar Challenge
+              NC State's Solar Car Team, SolarPack - Designing and building Fenrir, a solar-powered vehicle for the American Solar Challenge
             </p>
           </div>
           
@@ -295,7 +314,7 @@ const Index = () => {
       </section>
 
       {/* Drink Machine Project */}
-      <section id="drink-machine" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('drink-machine') ? 'visible' : ''}`}> 
+      <section id="drink-machine" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('drink-machine') ? 'visible' : ''}`}> 
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-4xl md:text-5xl font-bold mb-6 text-foreground">Drink Machine</h2>
@@ -327,9 +346,9 @@ const Index = () => {
             featured={true}
             layout="horizontal"
             media={drinkMachineInView ? <Suspense fallback={<div className="w-full h-full bg-gray-900 animate-pulse" />}>{<LiquorBotModelCanvas className="w-full h-full" />}</Suspense> : <div className="w-full h-full bg-gray-900 animate-pulse" />}
-            className="min-h-[420px] md:min-h-[460px]"
+            className="xl:min-h-[460px]"
             mediaNoFrame
-            mediaContainerClassName="md:min-w-[460px] md:w-[520px] h-[360px] md:h-full"
+            mediaContainerClassName="xl:min-w-[460px] xl:w-[520px] h-[360px] xl:h-auto"
           />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-12">
             <div
@@ -373,7 +392,7 @@ const Index = () => {
       </section>
 
       {/* TikTok & Marketing */}
-      <section id="marketing" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('marketing') ? 'visible' : ''}`}>
+      <section id="marketing" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('marketing') ? 'visible' : ''}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-4xl md:text-5xl font-bold mb-6 text-foreground">Content & Partnerships</h2>
@@ -385,7 +404,7 @@ const Index = () => {
       </section>
 
       {/* Skills Section (moved to just above Projects) */}
-      <section id="skills" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('skills') ? 'visible' : ''}`}>
+      <section id="skills" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('skills') ? 'visible' : ''}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-4xl md:text-5xl font-bold mb-6 text-foreground">Skills</h2>
@@ -407,7 +426,7 @@ const Index = () => {
       </section>
 
       {/* Projects Section */}
-      <section id="projects" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('projects') ? 'visible' : ''}`}>
+      <section id="projects" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('projects') ? 'visible' : ''}`}>
   <div className="max-w-6xl mx-auto">
           <div className="text-center mb-12">
             <h2 className="text-5xl font-extrabold mb-4 text-white drop-shadow-lg">Projects</h2>
@@ -422,7 +441,7 @@ const Index = () => {
       </section>
 
       {/* Education Section (moved to bottom beneath Projects) */}
-      <section id="college" className={`py-20 px-4 lg:px-8 section-enter ${visibleSections.has('college') ? 'visible' : ''}`}>
+      <section id="college" className={`relative py-20 px-4 lg:px-8 section-enter ${visibleSections.has('college') ? 'visible' : ''}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-4xl md:text-5xl font-bold mb-6 text-foreground">

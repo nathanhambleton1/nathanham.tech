@@ -13,11 +13,14 @@ const CONFIG = {
   curve: 48,           // horizontal offset (px) for far items - reduced for a subtler "wheel" look
   maxNeighbors: 8,     // items above/below to render
   taperPower: 2.1,     // >1 = steeper taper (reduced from 2.1)
-  scaleMin: 0,      // min scale for far items
-  labelMinOpacity: 0, // min label opacity (rgba)
+  scaleMin: 0.25,   // min scale for far items
+  labelMinOpacity: 0.15, // min label opacity (rgba)
   railWidth: 140,  // wider to accommodate left-aligned labels
-  itemGapMin: -50,    // minimum vertical spacing when far from center
+  itemGapMin: 6,      // minimum vertical spacing when far from center, so labels never overlap
 };
+
+/** Keeps a heading clear of the fixed site header, on top of the section's own padding. */
+const HEADER = 20;
 
 const NAV_ITEMS = [
   { id: "about", label: "About" },
@@ -49,7 +52,8 @@ export default function ArcRailNavigation() {
         const el = document.getElementById(it.id);
         if (!el) continue;
         const r = el.getBoundingClientRect();
-        const d = Math.abs((r.top + r.height / 2) - vpCenter);
+        // Zero while the section covers the middle of the screen, however tall it is.
+        const d = Math.max(r.top - vpCenter, vpCenter - r.bottom, 0);
         if (d < best) { best = d; bestId = it.id; }
       }
       if (bestId !== activeId) setActiveId(bestId);
@@ -71,11 +75,15 @@ export default function ArcRailNavigation() {
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const sectionCenter = el.offsetTop + el.offsetHeight / 2;
+    // Center a section that fits on screen; start a taller one at its heading.
+    // offsetTop ignores the slide-in a section still has when it hasn't been seen yet.
+    const page = el.offsetParent?.getBoundingClientRect().top ?? 0;
+    const top = page + window.scrollY + el.offsetTop;
+    const spare = window.innerHeight - el.offsetHeight;
     const target = Math.max(
       0,
       Math.min(
-        sectionCenter - window.innerHeight / 2,
+        spare > 0 ? top - spare / 2 : top - HEADER,
         document.documentElement.scrollHeight - window.innerHeight
       )
     );
@@ -160,7 +168,7 @@ export default function ArcRailNavigation() {
                     <span
                       className={
                         "block rounded-full transition-all duration-300 " +
-                        (isActive ? "h-2 w-2 bg-white" : "h-1.5 w-1.5 bg-white/60")
+                        (isActive ? "h-2 w-2 bg-[var(--accent-month)]" : "h-1.5 w-1.5 bg-white/60")
                       }
                     />
                     {/* label: right-aligned, no-wrap, darkens with distance */}

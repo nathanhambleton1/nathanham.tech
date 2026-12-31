@@ -44,7 +44,7 @@ const Timeline = ({ items }: TimelineProps) => {
   return (
     <div className="relative max-w-4xl mx-auto">
       {/* Main timeline line - hidden on mobile */}
-      <div className="absolute left-8 top-0 bottom-0 timeline-line hidden sm:block" />
+      <div className="absolute left-1.5 top-0 bottom-0 timeline-line hidden sm:block" />
 
       <div className="space-y-12">
         {items.map((item, index) => (

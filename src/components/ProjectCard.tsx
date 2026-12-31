@@ -43,7 +43,7 @@ const ProjectCard = ({
   if (featured && layout === 'horizontal' && media) {
     return (
       <div
-        className={`project-card group relative overflow-hidden ${featured ? 'col-span-1 md:col-span-2 lg:col-span-2' : ''} flex flex-col md:flex-row items-stretch ${className}`}
+        className={`project-card group relative overflow-hidden ${featured ? 'col-span-1 md:col-span-2 lg:col-span-2' : ''} flex flex-col xl:flex-row items-stretch ${className}`}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
@@ -52,7 +52,7 @@ const ProjectCard = ({
           <Zap className="w-4 h-4 text-minimal-accent" />
           <span className="text-xs font-medium text-minimal-accent">Featured</span>
         </div>
-        <div className="flex-1 order-2 md:order-1 p-4 md:p-6 space-y-4">
+        <div className="flex-1 order-2 xl:order-1 p-4 md:p-6 space-y-4">
           <h3 className="text-xl font-semibold text-foreground group-hover:text-minimal-accent transition-colors">{title}</h3>
           <div className="text-foreground/80 text-sm leading-relaxed">{description}</div>
           <div className="flex flex-wrap gap-2">
@@ -78,7 +78,7 @@ const ProjectCard = ({
           )}
         </div>
         <div
-          className={`relative order-1 md:order-2 flex items-center justify-center overflow-visible ${mediaNoFrame ? '' : 'md:min-w-[340px] md:w-[380px] h-64 md:h-auto bg-gradient-to-b from-zinc-900/30 to-zinc-950/20 border-l border-minimal-border/40 md:rounded-l-none rounded-b-lg md:rounded-r-lg'} ${mediaContainerClassName}`}
+          className={`relative order-1 xl:order-2 flex items-center justify-center overflow-visible ${mediaNoFrame ? '' : 'md:min-w-[340px] md:w-[380px] h-64 md:h-auto bg-gradient-to-b from-zinc-900/30 to-zinc-950/20 border-l border-minimal-border/40 md:rounded-l-none rounded-b-lg md:rounded-r-lg'} ${mediaContainerClassName}`}
           style={mediaNoFrame ? { minHeight: '360px' } : undefined}
         >
           <div className="absolute inset-0">{media}</div>

@@ -59,10 +59,10 @@ export default function FordExperience() {
 
   return (
     <div className="project-card overflow-hidden">
-      <div className="flex flex-col md:flex-row md:items-center gap-6">
+      <div className="flex flex-col xl:flex-row xl:items-center gap-6">
         {/* Left: company + role summary */}
-        <div className="md:w-1/3 space-y-3">
-          <div className="flex justify-center items-center gap-3">
+        <div className="xl:w-1/3 space-y-3">
+          <div className="flex items-center gap-3">
             <img src="/Ford-Symbol.png" alt="Ford Logo" className="h-16 w-auto" style={{  }} />
             <div className="flex flex-col items-start">
               <span className="font-semibold text-left">Experience</span>
@@ -79,7 +79,7 @@ export default function FordExperience() {
         </div>
 
         {/* Right: interactive highlights */}
-        <div className="md:flex-1">
+        <div className="xl:flex-1">
           {/* Tab/Milestone selector */}
           <div className="flex gap-2 flex-wrap">
             {milestones.map((ms, i) => (
@@ -114,11 +114,11 @@ export default function FordExperience() {
 
             {/* Contextual mini-visuals per milestone */}
             {m.key === 'sipoc' && (
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {['Supplier','Input','Process','Output','Customer'].map((stage, idx) => (
                   <div
                     key={stage}
-                    className="relative p-3 rounded-md border border-minimal-border bg-black/30 overflow-hidden"
+                    className="relative px-1 py-3 rounded-md border border-minimal-border bg-black/30 overflow-hidden"
                   >
                     <div
                       className="absolute inset-0 bg-minimal-accent/20 translate-x-[-100%] hover:translate-x-0 transition-transform duration-500"
@@ -126,7 +126,7 @@ export default function FordExperience() {
                     />
                     <div
                       className="text-center font-mono text-foreground/90"
-                      style={{ fontSize: 'clamp(0.65rem, 2vw, 1rem)', wordBreak: 'break-word' }}
+                      style={{ fontSize: '0.8rem' }}
                     >
                       {stage}
                     </div>

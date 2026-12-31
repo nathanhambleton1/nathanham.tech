@@ -349,6 +349,21 @@
     box-shadow: var(--shadow-hover);
   }
 
+  /* The portfolio borrows the month's color from the home page, only as a highlight. */
+  .portfolio .project-card {
+    background-color: black;
+  }
+
+  .portfolio .project-card:hover,
+  .portfolio .minimal-hover:hover {
+    border-color: color-mix(in srgb, var(--accent-month) 60%, transparent);
+  }
+
+  .portfolio .timeline-dot.active {
+    background: var(--accent-month);
+    border-color: var(--accent-month);
+  }
+
   /* Carousel Animation */
   .brand-carousel {
     animation: scroll-brands 15s linear infinite;
